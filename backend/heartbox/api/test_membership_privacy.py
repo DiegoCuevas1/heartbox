@@ -1,12 +1,13 @@
 """Membership changes must affect already signed-in clients and saved links."""
+import json
 from tempfile import TemporaryDirectory
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from .models import Connection, Family, Post
+from .models import Connection, Family, Post, UserProfile
 from .tests import ThrottleResetMixin, make_user, photo
 
 
@@ -44,6 +45,34 @@ class MembershipPrivacyTests(ThrottleResetMixin, TestCase):
         response = self.manager.post(url, {'userId': self.member.pk})
         self.assertEqual(response.status_code, 200)
 
+    def signup(self, email, **overrides):
+        payload = {
+            'firstName': 'New', 'lastName': 'Member', 'email': email,
+            'password': 'a-strong-password-123', 'inviteCode': self.box.invite_code,
+        }
+        payload.update(overrides)
+        return Client().post(reverse('user_signup'), json.dumps(payload), content_type='application/json')
+
+    def test_signup_requires_a_current_invite_code(self):
+        stale = self.box.invite_code
+        self.box.regenerate_invite_code()
+        closed = self.signup('new@example.test', inviteCode=stale)
+        self.assertEqual(closed.status_code, 400)
+        self.assertFalse(UserProfile.objects.filter(email='new@example.test').exists())
+        opened = self.signup('new@example.test')
+        self.assertEqual(opened.status_code, 200, msg=opened.content.decode())
+        self.assertTrue(self.box.members.filter(email='new@example.test').exists())
+
+    def test_signup_member_reads_shared_relic_then_loses_access_on_removal(self):
+        shared = Post.objects.create_post('Seaside reunion', '', self.box.creator, self.box)
+        response = self.signup('new@example.test')
+        self.assertEqual(response.status_code, 200, msg=response.content.decode())
+        newcomer = UserProfile.objects.get(email='new@example.test')
+        client = signed_in(newcomer)
+        self.assertEqual([p['id'] for p in client.get(reverse('posts')).json()], [shared.pk])
+        self.manager.post(reverse('remove_family_member', args=[self.box.pk]), {'userId': newcomer.pk})
+        self.assertEqual(client.get(reverse('posts')).json(), [])
+
     def test_discovery_and_galleries_follow_current_membership(self):
         shared = Post.objects.create_post('Seaside reunion', '', self.box.creator, self.box)
 
@@ -75,13 +104,14 @@ class MembershipPrivacyTests(ThrottleResetMixin, TestCase):
         video = Post.objects.get().media_url
 
         def check(client, allowed):
+            # Read the streams instead of closing the responses: closing one
+            # fires request_finished, which closes the test database connection.
             head = client.head(cover)
-            self.addCleanup(head.close)
             self.assertEqual(head.status_code, 200 if allowed else 404)
             part = client.get(video, HTTP_RANGE='bytes=4-7')
-            self.addCleanup(part.close)
             self.assertEqual(part.status_code, 206 if allowed else 404)
             if allowed:
+                b''.join(head.streaming_content)
                 self.assertEqual(b''.join(part.streaming_content), b'ftyp')
 
         check(self.guest, False)

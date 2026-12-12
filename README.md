@@ -26,12 +26,20 @@ python start.py
 
 Open [HeartBox](http://127.0.0.1:3000). The launcher applies pending migrations, starts Django on port 8000 and Next.js on port 3000. Press Ctrl+C to stop both. Restart after changing Python files. For a manual Django startup with hot reload, run `python manage.py runserver` from the activated backend environment and run `npm run dev` in `frontend` separately.
 
+Registration is invite-only, so the first account has to be created from the command line. Run this once (the launcher must have migrated the database), then share the invite code it prints last:
+
+```powershell
+backend/heartbox/.venv/Scripts/python.exe backend/heartbox/manage.py bootstrap_heartbox --email you@example.com --password "a-strong-password" --first-name "Your" --last-name "Name" --box-name "My family"
+```
+
+Everyone else signs up at [sign-up](http://127.0.0.1:3000/auth/sign-up) with that code and joins the HeartBox automatically.
+
 Local development uses SQLite at `backend/heartbox/db.sqlite3` and stores uploads in `backend/heartbox/media/`. No secrets or external services are required. Password reset emails appear in the Django console. See [backend settings](backend/heartbox/.env.example) and [frontend settings](frontend/.env.example) for optional overrides in `backend/heartbox/.env` and `frontend/.env.local`.
 
 ## Try sharing a memory
 
-1. Create an account and your first HeartBox. Choose **Add a relic** and save a photo or story.
-2. Copy the invite code. In a second browser profile or private window, create a second account and join with the code.
+1. Run `bootstrap_heartbox` (above) to create the first owner and HeartBox, then copy the invite code it prints.
+2. In a second browser profile or private window, sign up at **Sign up** with the invite code — you land inside that HeartBox. Choose **Add a relic** and save a photo or story.
 3. Open the shared relic, add a heart or a comment, then check notifications in the first window.
 4. To invite people directly, open a member’s profile and send a connection request. After acceptance, a HeartBox manager can invite that connection. The recipient can join or decline from Notifications.
 
@@ -76,7 +84,14 @@ The [Compose stack](docker-compose.yml) runs PostgreSQL 16, Django, Next.js and 
 
 1. Point a domain at the server. Copy the root [.env.example](.env.example) to `.env`. Set the domain, a unique Django secret, a strong URL-safe PostgreSQL password and working SMTP settings. Keep credentials outside version control.
 2. Run `docker compose up -d --build`. The API image build collects static files, and its entrypoint runs migrations at startup. Caddy handles HTTPS.
-3. Run `docker compose exec backend python manage.py createsuperuser` for the Django admin. Verify the public `/api/health` endpoint, password reset and private photo playback.
-4. Schedule backups for PostgreSQL and the `heartbox_media` volume or your configured external storage. Verify that you can restore them.
+3. Create the first HeartBox owner and its invite code. Registration is invite-only, so this bootstraps the first account; the last line printed is the code to share. Set the owner’s email, a strong password and the HeartBox name:
 
-Optional Google, Facebook and GitHub sign-in requires each provider’s client ID and secret. Register `https://<DOMAIN>/accounts/<provider>/login/callback/` with that provider. Use `google`, `facebook` or `github` for the provider name.
+   ```sh
+   docker compose exec backend python manage.py bootstrap_heartbox --email you@example.com --password "a-strong-password" --first-name "Your" --last-name "Name" --box-name "My family"
+   ```
+
+   Re-running the command with the same email reuses that owner and can add another HeartBox (run it again with a different `--box-name`).
+4. Run `docker compose exec backend python manage.py createsuperuser` for the Django admin. Verify the public `/api/health` endpoint, password reset and private photo playback.
+5. Schedule backups for PostgreSQL and the `heartbox_media` volume or your configured external storage. Verify that you can restore them.
+
+Optional Google, Facebook and GitHub sign-in requires each provider’s client ID and secret. Register `https://<DOMAIN>/accounts/<provider>/login/callback/` with that provider. Use `google`, `facebook` or `github` for the provider name. Registration is invite-only, so social sign-in only works for accounts that already exist; it never creates a new one.

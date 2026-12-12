@@ -206,6 +206,14 @@ def user_signup(request):
     birthdate = data.get('birthDate') or None
     pin = data.get('pin') or None
     profile_pic = request.FILES.get('profilePic')
+    invite_code = (data.get('inviteCode') or '').strip().upper()
+
+    # Registration is invite-only: a new account must name an existing HeartBox.
+    if not invite_code:
+        return Response("A HeartBox invite code is required.", status=status.HTTP_400_BAD_REQUEST)
+    family = Family.objects.filter(invite_code__iexact=invite_code).first()
+    if not family:
+        return Response("Invalid invite code.", status=status.HTTP_400_BAD_REQUEST)
 
     if not is_name_valid(first_name):
         return Response("First name was invalid", status=status.HTTP_400_BAD_REQUEST)
@@ -236,21 +244,31 @@ def user_signup(request):
         except ValueError as e:
             return Response(str(e), status=status.HTTP_400_BAD_REQUEST)
 
+    # Keep the account write short: lock the HeartBox, confirm the code still
+    # matches (it may have been rotated while the upload ran), then create the
+    # user and join them to that HeartBox as one unit.
     try:
-        User.objects.create_user(
-            email=email,
-            first_name=first_name,
-            last_name=last_name,
-            birthdate=birthdate,
-            pin=pin,
-            password=password,
-            profile_picture=profile_picture,
-        )
+        with transaction.atomic():
+            locked = Family.objects.select_for_update().filter(pk=family.pk).first()
+            if locked is None or locked.invite_code.upper() != invite_code:
+                discard_media(profile_picture)
+                return Response("Invalid invite code.", status=status.HTTP_400_BAD_REQUEST)
+            user = User.objects.create_user(
+                email=email,
+                first_name=first_name,
+                last_name=last_name,
+                birthdate=birthdate,
+                pin=pin,
+                password=password,
+                profile_picture=profile_picture,
+            )
+            _join(locked, user)
     except (ValidationError, IntegrityError):
         discard_media(profile_picture)
         return Response("Could not create that account. Check your details and try again.",
                         status=status.HTTP_400_BAD_REQUEST)
-    return Response("User signup was successful", status=status.HTTP_200_OK)
+    return Response("User signup was successful", status=status.HTTP_200_OK,
+                    headers={'X-Family-Id': family.pk})
 
 
 @api_view(['POST', 'DELETE'])

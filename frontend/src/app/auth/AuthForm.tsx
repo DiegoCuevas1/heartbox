@@ -8,7 +8,7 @@ import { useUserContext } from "@/context/AuthContext";
 
 const headings = {
   "sign-in": "Welcome back",
-  "sign-up": "Create your account",
+  "sign-up": "Join your HeartBox",
   "forgot-password": "Reset your password",
   "reset-password": "Choose a new password",
 };
@@ -69,12 +69,14 @@ export default function AuthForm({ mode }: { mode: keyof typeof headings }) {
         body: JSON.stringify(payload),
       });
     let created = false;
+    let familyId: string | null = null;
     try {
       const response = await post(mode, data);
       if (!response.ok) return setError(await apiError(response));
       if (reset || forgot) return setDone(true);
       if (signUp) {
         created = true;
+        familyId = response.headers.get("X-Family-Id");
         const login = await post("sign-in", {
           email: data.email,
           password: data.password,
@@ -83,7 +85,9 @@ export default function AuthForm({ mode }: { mode: keyof typeof headings }) {
           return setError("Your account is ready. Sign in below to continue.");
       }
       // Start the new session with an empty client router cache.
-      window.location.replace(signUp ? "/families" : destination());
+      window.location.replace(
+        signUp ? (familyId ? `/families/${familyId}` : "/families") : destination(),
+      );
     } catch {
       setError(
         created
@@ -144,6 +148,23 @@ export default function AuthForm({ mode }: { mode: keyof typeof headings }) {
               />
             </label>
           </div>
+        )}
+        {signUp && (
+          <label className="hb-label">
+            HeartBox invite code
+            <input
+              className="hb-input font-mono uppercase tracking-widest"
+              name="inviteCode"
+              autoComplete="off"
+              autoCapitalize="characters"
+              maxLength={50}
+              placeholder="ABCDEFGH"
+              required
+            />
+            <span className="mt-1.5 block text-xs text-muted">
+              Ask the person who invited you for their HeartBox code.
+            </span>
+          </label>
         )}
         {!reset && (
           <label className="hb-label">

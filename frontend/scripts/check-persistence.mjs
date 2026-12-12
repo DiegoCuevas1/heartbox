@@ -13,11 +13,19 @@ assert(
   password,
   "Set HEARTBOX_CHECK_PASSWORD for the disposable test accounts.",
 );
+// Signup is invite-only: Rose is created by `manage.py bootstrap_heartbox` and
+// its invite code is passed in so Jay can sign up into that HeartBox.
+const roseCode = process.env.HEARTBOX_ROSE_CODE;
+assert(
+  roseCode,
+  "Set HEARTBOX_ROSE_CODE to the code printed by bootstrap_heartbox.",
+);
 const browser = await chromium.launch({
   channel: process.env.HEARTBOX_BROWSER,
 });
 
-async function account(firstName) {
+// Rose already exists (bootstrapped). Jay and Max sign up with a HeartBox code.
+async function account(firstName, inviteCode) {
   const context = await browser.newContext({
     baseURL,
     ignoreHTTPSErrors: true,
@@ -38,8 +46,8 @@ async function account(firstName) {
   };
   await get("check-login");
   const login = { email: firstName.toLowerCase() + "@example.test", password };
-  if (mode === "seed") {
-    await post("sign-up", { ...login, firstName, lastName: "Test" });
+  if (mode === "seed" && inviteCode) {
+    await post("sign-up", { ...login, firstName, lastName: "Test", inviteCode });
   }
   await post("sign-in", login);
   return { page, get, post };
@@ -89,13 +97,22 @@ try {
     .toBe(true);
   await probe.close();
   const owner = await account("Rose");
-  const member = await account("Jay");
-  const outsider = await account("Max");
+  // Max needs a HeartBox of his own to be an outsider to Rose's box: Rose (the
+  // only bootstrapped user) creates a separate box and Max signs up with its code.
+  let guestBox;
+  if (mode === "seed") {
+    await owner.post("families", { family_name: "Guest album" });
+    guestBox = (await owner.get("families")).find(
+      (family) => family.family_name === "Guest album",
+    );
+  }
+  const member = await account("Jay", roseCode);
+  const outsider = await account("Max", guestBox?.invite_code);
   const message = "Remember this day?";
   if (mode === "seed") {
-    await owner.post("families", { family_name: "Test album" });
-    const [box] = await owner.get("families");
-    await member.post("families/join-family", { inviteCode: box.invite_code });
+    const homeBox = (await owner.get("families")).find(
+      (family) => family.family_name === "Test album",
+    );
     const photo = await readFile(
       new URL("../public/images/home_family.jpg", import.meta.url),
     );
@@ -106,7 +123,7 @@ try {
       await owner.post(
         "posts",
         {
-          familyId: String(box.id),
+          familyId: String(homeBox.id),
           title,
           media_type,
           media: { name, mimeType, buffer },
@@ -118,7 +135,9 @@ try {
     await member.post("comments", { postId: image.id, message });
   }
 
-  const [box] = await owner.get("families");
+  const box = (await owner.get("families")).find(
+    (family) => family.family_name === "Test album",
+  );
   assert.equal(box.member_count, 2);
   const posts = await member.get("posts?scope=received");
   assert.equal(posts.length, 2);
