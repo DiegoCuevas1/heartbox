@@ -159,7 +159,7 @@ def cloud_response(public_id, mime, range_header):
         upstream.close()
         return HttpResponse(status=upstream.status_code if upstream.status_code in (404, 416) else 502)
     headers = {h: upstream.headers[h] for h in ('Content-Length', 'Content-Range') if h in upstream.headers}
-    return StreamingHttpResponse(upstream, status=upstream.status_code, content_type=mime, headers=headers)
+    return StreamingHttpResponse(upstream.iter_content(64 * 1024), status=upstream.status_code, content_type=mime, headers=headers)
 
 
 @never_cache

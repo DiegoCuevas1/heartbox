@@ -93,9 +93,10 @@ class SharingTests(ThrottleResetMixin, TestCase):
         sign.assert_not_called()
         self.client.force_login(self.bob)
         fetch.return_value.status_code = 200
-        fetch.return_value.__iter__.return_value = [b'photo']
+        fetch.return_value.iter_content.return_value = [b'photo']
         response = self.client.get(post.media_url)
         self.assertEqual(b''.join(response.streaming_content), b'photo')
+        fetch.return_value.iter_content.assert_called_once_with(64 * 1024)
         self.assertTrue(sign.call_args.kwargs['sign_url'])
         self.assertEqual(sign.call_args.kwargs['type'], 'authenticated')
 
