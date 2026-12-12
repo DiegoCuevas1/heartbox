@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { FiBookOpen, FiChevronDown, FiGrid, FiPlay } from "react-icons/fi";
 import { usePostFeed } from "@/hooks/usePostFeed";
 import { RELIC_CATEGORIES } from "@/utils/categories";
 import { cldImage } from "@/utils/media";
 import LoadMore from "@/components/LoadMore";
+import { CardSkeleton } from "@/components/PageSkeleton";
 
 function Gallery({ path, filtered }: { path: string; filtered: boolean }) {
   const {
@@ -27,12 +28,6 @@ function Gallery({ path, filtered }: { path: string; filtered: boolean }) {
           Try again
         </button>
       </div>
-    );
-  if (!posts)
-    return (
-      <p role="status" className="text-muted">
-        Loading your collection…
-      </p>
     );
   if (!posts.length)
     return (
@@ -144,11 +139,23 @@ export default function Collection() {
           />
         </div>
       </div>
-      <Gallery
-        key={path}
-        path={path}
-        filtered={scope !== "all" || !!category}
-      />
+      <Suspense
+        fallback={
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5">
+            <CardSkeleton />
+            <CardSkeleton />
+            <div className="hidden sm:block">
+              <CardSkeleton />
+            </div>
+          </div>
+        }
+      >
+        <Gallery
+          key={path}
+          path={path}
+          filtered={scope !== "all" || !!category}
+        />
+      </Suspense>
     </div>
   );
 }

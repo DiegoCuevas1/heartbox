@@ -1,10 +1,11 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { useUserContext } from "@/context/AuthContext";
 import { FamilyProvider } from "@/context/FamilyContext";
 import { NotificationProvider } from "@/context/NotificationContext";
+import PageSkeleton from "@/components/PageSkeleton";
 import NavBar, { PublicHeader } from "./navbar";
 import LeftSidebar from "./left-sidebar";
 import RightSidebar from "./right-sidebar";
@@ -74,7 +75,7 @@ export default function MainContent({
         <div className="mx-auto grid max-w-[1312px] grid-cols-[minmax(0,720px)] justify-center gap-6 px-4 pb-28 pt-6 sm:px-6 lg:grid-cols-[200px_minmax(0,720px)_210px] lg:pb-16 xl:grid-cols-[218px_minmax(0,720px)_246px] xl:gap-9">
           <LeftSidebar />
           <main id="main" className="min-w-0">
-            {children}
+            <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
           </main>
           <RightSidebar />
         </div>

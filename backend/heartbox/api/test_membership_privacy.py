@@ -108,10 +108,11 @@ class MembershipPrivacyTests(ThrottleResetMixin, TestCase):
             # fires request_finished, which closes the test database connection.
             head = client.head(cover)
             self.assertEqual(head.status_code, 200 if allowed else 404)
+            if allowed:
+                self.assertEqual(b''.join(head.streaming_content), b'')
             part = client.get(video, HTTP_RANGE='bytes=4-7')
             self.assertEqual(part.status_code, 206 if allowed else 404)
             if allowed:
-                b''.join(head.streaming_content)
                 self.assertEqual(b''.join(part.streaming_content), b'ftyp')
 
         check(self.guest, False)

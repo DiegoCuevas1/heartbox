@@ -135,8 +135,15 @@ export default function PostCard({
 }) {
   const { user_details: author, family_details: family } = post;
   const url = `/posts/${post.id}`;
-  const [liked, setLiked] = useState(post.is_liked);
-  const [likeCount, setLikeCount] = useState(post.likes_count);
+  const [localLike, setLocalLike] = useState<boolean | null>(null);
+  // Keep the button mounted and let refreshed server data take over once it
+  // reflects this user's change. Other people's hearts can change meanwhile.
+  if (localLike === post.is_liked) setLocalLike(null);
+  const liked = localLike ?? post.is_liked;
+  const likeCount = Math.max(
+    0,
+    post.likes_count + Number(liked) - Number(post.is_liked),
+  );
   const [saving, setSaving] = useState(false);
   const date = new Date(post.datePosted);
   const longMessage =
@@ -152,8 +159,7 @@ export default function PostCard({
         method: liked ? "DELETE" : "POST",
       });
       if (!res.ok) throw new Error();
-      setLiked(!liked);
-      setLikeCount((count) => Math.max(0, count + (liked ? -1 : 1)));
+      setLocalLike(!liked);
     } catch {
       toast.error("Couldn’t update your like. Please try again.");
     } finally {

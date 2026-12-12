@@ -9,7 +9,7 @@ const answers = [
   ],
   [
     "How do I join?",
-    "Sign up or sign in, open HeartBoxes and choose Join with code. If someone invited you directly, open Notifications to accept or decline.",
+    "Enter your HeartBox invite code when you sign up. If you already have an account, open HeartBoxes and choose Join with code, or accept a direct invitation in Notifications.",
   ],
   [
     "What is a relic?",
@@ -30,6 +30,10 @@ const answers = [
   [
     "How do invitations work?",
     "Any member can share the invite code. The manager can also invite connections directly. Replacing the code or removing a member cancels outstanding invitations and makes the old code unusable.",
+  ],
+  [
+    "How many invites does a HeartBox get during the beta?",
+    "Each HeartBox gets five invites. The creator doesn’t count. Joining by code or accepting an invitation uses one invite. Pending and declined invitations don’t count. When the last invite is used, pending invitations expire. Leaving, removing a member or replacing the code won’t restore invites.",
   ],
   [
     "Can I edit or delete a relic?",

@@ -106,6 +106,8 @@ class CommentSerializer(serializers.ModelSerializer):
 
 class FamilySerializer(serializers.ModelSerializer):
     invite_code = serializers.SerializerMethodField()
+    invite_limit = serializers.IntegerField(read_only=True)
+    invites_remaining = serializers.SerializerMethodField()
     members = serializers.SerializerMethodField()
     is_creator = serializers.SerializerMethodField()
     member_count = serializers.SerializerMethodField()
@@ -113,7 +115,7 @@ class FamilySerializer(serializers.ModelSerializer):
     class Meta:
         model = Family
         fields = ['id', 'family_name', 'family_description', 'invite_code', 'members', 'family_picture',
-                  'is_creator', 'member_count']
+                  'is_creator', 'member_count', 'invite_limit', 'invites_remaining']
 
     def _viewer_is_member(self, obj):
         request = self.context.get('request')
@@ -131,7 +133,10 @@ class FamilySerializer(serializers.ModelSerializer):
         return UserProfileSerializer(members, many=True, context={'request': self.context['request']}).data
 
     def get_invite_code(self, obj):
-        return obj.invite_code if self._viewer_is_member(obj) else None
+        return obj.invite_code if obj.invites_remaining and self._viewer_is_member(obj) else None
+
+    def get_invites_remaining(self, obj):
+        return obj.invites_remaining if self._viewer_is_member(obj) else None
 
     def get_is_creator(self, obj):
         request = self.context.get('request')

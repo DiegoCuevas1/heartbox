@@ -25,7 +25,7 @@ class CustomUserAdmin(UserAdmin):
 
 @admin.register(Family)
 class FamilyAdmin(admin.ModelAdmin):
-    list_display = ('family_name', 'creator', 'invite_code', 'get_members_count', 'created_at')
+    list_display = ('family_name', 'creator', 'invite_code', 'invites_remaining', 'get_members_count', 'created_at')
     search_fields = ('family_name', 'invite_code')
     ordering = ('family_name',)
     fields = ('family_name', 'family_description', 'creator', 'invite_code', 'members', 'family_picture')

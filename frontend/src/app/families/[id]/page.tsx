@@ -51,7 +51,9 @@ export default function FamilyPage({
             )}
             <div className="flex flex-wrap items-center gap-3">
               <InviteCode family={family} />
-              {family.is_creator && <InviteConnections family={family} />}
+              {family.is_creator && family.invites_remaining > 0 && (
+                <InviteConnections family={family} />
+              )}
             </div>
           </section>
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">

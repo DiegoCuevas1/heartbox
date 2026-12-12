@@ -182,6 +182,9 @@ class FamilyManager(models.Manager):
 
 class Family(models.Model):
     """A HeartBox: a private group (usually a family) that Relics are shared into."""
+    invite_limit = 5
+    # Successful joins are cumulative. Neither departures nor code rotation refund them.
+    invites_used = models.PositiveIntegerField(default=0, editable=False)
     id = models.AutoField(primary_key=True)
     family_name = models.CharField(max_length=250)
     family_description = models.CharField(max_length=500, blank=True)
@@ -203,6 +206,10 @@ class Family(models.Model):
 
     def is_member(self, user):
         return self.members.filter(pk=user.pk).exists()
+
+    @property
+    def invites_remaining(self):
+        return max(0, self.invite_limit - self.invites_used)
 
     def regenerate_invite_code(self):
         self.invite_code = Family.objects.generate_invite_code()

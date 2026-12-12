@@ -82,6 +82,7 @@ function Settings({ family }: { family: Family }) {
       setChange(null);
       if (!response.ok) {
         toast.error(await apiError(response));
+        if (response.status === 409) await refreshFamilies();
         return;
       }
       toast.success(change.success);
@@ -98,9 +99,15 @@ function Settings({ family }: { family: Family }) {
   function remove(member: User) {
     setChange({
       title: "Remove member?",
-      message: `${member.first_name} ${member.last_name} will lose access. A new code will replace the current one and cancel pending invitations.`,
+      message: `${member.first_name} ${member.last_name} will lose access. Removing a member won’t restore an invite.${
+        family.invites_remaining
+          ? " The code will change and pending invitations will expire."
+          : ""
+      }`,
       confirm: "Remove member",
-      success: "Member removed and invite code replaced.",
+      success: family.invites_remaining
+        ? "Member removed and invite code replaced."
+        : "Member removed.",
       method: "POST",
       endpoint: `${url}/remove-member`,
       body: { userId: member.id },
@@ -129,12 +136,15 @@ function Settings({ family }: { family: Family }) {
       )}
       <section className="hb-card space-y-3 p-5 sm:p-6">
         <h2 className="text-xl">Invite members</h2>
-        <p className="text-sm text-muted">
-          Anyone with this code can join and see every relic in this HeartBox.
-        </p>
+        {family.invites_remaining > 0 && (
+          <p className="text-sm text-muted">
+            Each person who joins uses one invite and can see every relic in
+            this HeartBox. Share the code privately.
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <InviteCode family={family} />
-          {family.is_creator && (
+          {family.is_creator && family.invites_remaining > 0 && (
             <button
               className="hb-secondary"
               disabled={busy}
@@ -142,7 +152,7 @@ function Settings({ family }: { family: Family }) {
                 setChange({
                   title: "Replace invite code?",
                   message:
-                    "The current code and pending invitations will stop working. Members keep access.",
+                    "The current code and pending invitations will stop working. Members keep access and your remaining invite count stays the same.",
                   confirm: "Replace code",
                   success: "Invite code replaced.",
                   endpoint: `${url}/settings`,
@@ -163,7 +173,7 @@ function Settings({ family }: { family: Family }) {
         <h2 className="text-xl">Leave this HeartBox</h2>
         {!family.members.length ? (
           <p className="text-muted">
-            You’re the only member. Invite someone to join before you leave.
+            You’re the only member. A HeartBox needs at least one active member.
           </p>
         ) : (
           <>
@@ -179,7 +189,9 @@ function Settings({ family }: { family: Family }) {
               onClick={() =>
                 setChange({
                   title: "Leave this HeartBox?",
-                  message: `You’ll need an invite code to rejoin ${family.family_name}.`,
+                  message: family.invites_remaining
+                    ? `Rejoining ${family.family_name} will use another invite.`
+                    : `You won’t be able to rejoin ${family.family_name} during the beta because all invites have been used.`,
                   confirm: "Leave HeartBox",
                   success: "You left the HeartBox.",
                   endpoint: "/api/user/families/leave-family",

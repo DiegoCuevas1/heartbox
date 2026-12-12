@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import toast from "react-hot-toast";
 import { FiBell, FiCheck } from "react-icons/fi";
+import { ListSkeleton } from "@/components/PageSkeleton";
 import { useNotifications } from "@/context/NotificationContext";
 import { useApiData } from "@/hooks/useApiData";
 import { apiFetch } from "@/utils/api";
@@ -28,7 +29,9 @@ export default function Notifications() {
           </button>
         ))}
       </div>
-      <List key={String(unreadOnly)} unreadOnly={unreadOnly} />
+      <Suspense fallback={<ListSkeleton />}>
+        <List key={String(unreadOnly)} unreadOnly={unreadOnly} />
+      </Suspense>
     </div>
   );
 }
@@ -47,7 +50,7 @@ function List({ unreadOnly }: { unreadOnly: boolean }) {
       const response = await apiFetch(`${url}&before=${data[limit - 1].id}`);
       if (!response.ok) throw new Error();
       const next: NotificationType[] = await response.json();
-      setData((current) => current && [...current.slice(0, limit), ...next]);
+      setData((current) => [...current.slice(0, limit), ...next]);
       setLimit(limit + pageSize);
     } catch {
       toast.error("Couldn’t load older notifications.");
@@ -65,12 +68,10 @@ function List({ unreadOnly }: { unreadOnly: boolean }) {
         method: "POST",
       });
       if (!response.ok) throw new Error();
-      setData(
-        (current) =>
-          current &&
-          current.map((item) =>
-            !id || item.id === id ? { ...item, read: true } : item,
-          ),
+      setData((current) =>
+        current.map((item) =>
+          !id || item.id === id ? { ...item, read: true } : item,
+        ),
       );
       void refreshCount();
     } catch {
@@ -89,13 +90,6 @@ function List({ unreadOnly }: { unreadOnly: boolean }) {
         </button>
       </div>
     );
-  if (!data)
-    return (
-      <p role="status" className="text-muted">
-        Loading notifications…
-      </p>
-    );
-
   const visible = data
     .slice(0, limit)
     .filter((item) => !unreadOnly || !item.read);

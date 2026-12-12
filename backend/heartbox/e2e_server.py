@@ -24,8 +24,7 @@ if __name__ == "__main__":
 
         settings.MEDIA_ROOT = Path(directory) / "media"
         execute_from_command_line(["manage.py", "migrate", "--noinput", "--verbosity=0"])
-        # Signup is invite-only, so seed a HeartBox the browser tests can join and
-        # share its code with the specs through a repo-root file.
+        # Keep browser flows within the same five-join allowance as real users.
         execute_from_command_line([
             "manage.py", "bootstrap_heartbox",
             "--email", "beta@example.test", "--password", "beta-owner-password-123",
@@ -33,6 +32,15 @@ if __name__ == "__main__":
         ])
         from api.models import Family
 
+        first = Family.objects.get(family_name="Beta Family")
+        sharing = Family.objects.create_family("Beta Family", "", first.creator)
+        last_spot = Family.objects.create_family("Beta Family", "", first.creator)
+        # Simulate four previous joins so the next signup exhausts this box.
+        Family.objects.filter(pk=last_spot.pk).update(invites_used=4)
         code_file = Path(__file__).resolve().parents[2] / ".e2e-invite.json"
-        code_file.write_text(json.dumps({"inviteCode": Family.objects.get(family_name="Beta Family").invite_code}))
+        code_file.write_text(json.dumps({
+            "inviteCode": first.invite_code,
+            "sharingCode": sharing.invite_code,
+            "lastSpotCode": last_spot.invite_code,
+        }))
         execute_from_command_line(["manage.py", "runserver", "127.0.0.1:8100", "--noreload"])

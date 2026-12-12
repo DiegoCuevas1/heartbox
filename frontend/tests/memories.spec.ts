@@ -2,24 +2,95 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-// e2e_server.py bootstraps this HeartBox and writes its invite code for signups.
 // Read lazily: the file only exists once the seed server has started.
-function inviteCode(): string {
+function inviteCode(
+  key: "inviteCode" | "sharingCode" | "lastSpotCode" = "inviteCode",
+): string {
   const file = resolve(__dirname, "..", "..", ".e2e-invite.json");
-  return JSON.parse(readFileSync(file, "utf8")).inviteCode;
+  return JSON.parse(readFileSync(file, "utf8"))[key];
 }
 
-async function signup(page: Page, name: string) {
+async function submitSignup(page: Page, name: string, code: string) {
   await page.goto("/auth/sign-up");
   await page.getByLabel("First name").fill(name);
   await page.getByLabel("Last name").fill("Reyes");
   await page.getByLabel("Email").fill(name + "@example.test");
   await page.getByLabel("Password", { exact: true }).fill("Toast-244!parrot");
-  await page.getByLabel("HeartBox invite code").fill(inviteCode());
+  await page.getByLabel("HeartBox invite code").fill(code);
   await page.getByRole("button", { name: "Create account" }).click();
-  // Invite-only signup puts the new member straight into the HeartBox they joined.
-  await expect(page.getByRole("heading", { name: "Beta Family" })).toBeVisible();
 }
+
+async function signup(page: Page, name: string, code = inviteCode()) {
+  await submitSignup(page, name, code);
+  // Invite-only signup puts the new member straight into the HeartBox they joined.
+  await expect(
+    page.getByRole("heading", { name: "Beta Family" }),
+  ).toBeVisible();
+}
+
+test("slow connections keep the profile visible and the dialog dismissible", async ({
+  page,
+}) => {
+  await signup(page, "Nora", inviteCode("sharingCode"));
+  await page.getByRole("link", { name: "Profile", exact: true }).click();
+  const profile = page.getByRole("heading", {
+    name: "Nora Reyes",
+    includeHidden: true,
+  });
+  await expect(profile).toBeVisible();
+  let finish!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route(
+    "**/api/user/connections",
+    async (route) => {
+      await delayed;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.getByRole("button", { name: "0 connections" }).click();
+    const dialog = page.getByRole("dialog", { name: "My connections" });
+    await expect(dialog.getByRole("status")).toBeVisible();
+    await expect(profile).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+  } finally {
+    finish();
+  }
+  await page.getByRole("button", { name: "0 connections" }).click();
+  await expect(
+    page.getByText(/send your first connection request/),
+  ).toBeVisible();
+});
+
+test("failed background reads clear cached results and retry recovers", async ({
+  page,
+}) => {
+  await signup(page, "Kit", inviteCode("sharingCode"));
+  const settings = page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Settings", exact: true });
+  await settings.click();
+  const likes = page.getByLabel("Hearts on your relics");
+  await likes.uncheck();
+  await expect(likes).toBeEnabled();
+  await page.getByRole("link", { name: "Timeline", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Timeline" })).toBeVisible();
+  await page.route(
+    "**/api/user/settings",
+    (route) => route.fulfill({ status: 403 }),
+    { times: 1 },
+  );
+  await settings.click();
+  await expect(page.getByText("Couldn’t load your settings.")).toBeVisible();
+  await expect(likes).toHaveCount(0);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(likes).toBeVisible();
+  await expect(likes).not.toBeChecked();
+});
 
 test("profile, preferences, search, connections and direct invitation", async ({
   page,
@@ -76,12 +147,14 @@ test("profile, preferences, search, connections and direct invitation", async ({
   await page.getByRole("button", { name: "Invite connections" }).click();
   await expect(page.getByRole("dialog").getByText("Cousin")).toHaveCount(0);
   await page.getByLabel("Daniel Reyes").check();
+  await expect(page.getByText("1 of 5 selected")).toBeVisible();
   await page.getByRole("button", { name: "Send invitations" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await guest.goto("/notifications");
   await guest.getByRole("button", { name: "Join HeartBox" }).click();
   await expect(guest.getByRole("heading", { name: "Cousins" })).toBeVisible();
   await expect(guest.getByRole("link", { name: "2 members" })).toBeVisible();
+  await expect(guest.getByText("4 of 5 invites left")).toBeVisible();
   await guest.screenshot({ path: info.outputPath("invited.png") });
   await guest.close();
 });
@@ -96,7 +169,7 @@ test("family photo, invitation, gallery, interaction and revocation", async ({
     viewport: { width: 390, height: 844 },
     baseURL,
   });
-  await signup(page, "Ana");
+  await signup(page, "Ana", inviteCode("sharingCode"));
   const main = page.getByRole("main");
   await page.goto("/families/add-family");
   await page.getByLabel("HeartBox name").fill("Family album");
@@ -105,6 +178,7 @@ test("family photo, invitation, gallery, interaction and revocation", async ({
     main.getByRole("heading", { name: "Family album" }),
   ).toBeVisible();
   const family = page.url();
+  await expect(main.getByText("5 of 5 invites left")).toBeVisible();
   const code = await main.locator(".select-all").innerText();
   await main.getByRole("link", { name: "Add a relic" }).click();
   await page.getByLabel("Title").fill("Summer beach trip");
@@ -129,7 +203,7 @@ test("family photo, invitation, gallery, interaction and revocation", async ({
     .first()
     .getAttribute("src");
   expect(media).toBeTruthy();
-  await signup(guest, "Sam");
+  await signup(guest, "Sam", inviteCode("sharingCode"));
   expect((await guest.request.get(media!)).status()).toBe(404);
   await guest.goto(detail);
   await expect(guest.getByText("This relic is unavailable")).toBeVisible();
@@ -139,6 +213,7 @@ test("family photo, invitation, gallery, interaction and revocation", async ({
   await expect(
     guest.getByRole("heading", { name: "Family album" }),
   ).toBeVisible();
+  await expect(guest.getByText("4 of 5 invites left")).toBeVisible();
   await guest.getByRole("link", { name: "My box" }).click();
   await guest.getByRole("button", { name: "Received" }).click();
   await guest
@@ -167,6 +242,9 @@ test("family photo, invitation, gallery, interaction and revocation", async ({
     path: info.outputPath("guest.png"),
     fullPage: true,
   });
+  // Keep this document alive so a reload cannot conceal a stale cache entry.
+  await guest.getByRole("link", { name: "My box" }).click();
+  await expect(guest).toHaveURL(/\/collection$/);
   await page.goto("/notifications");
   await expect(page.getByText(/left a comment/)).toBeVisible();
   await page.getByRole("button", { name: "Mark all as read" }).click();
@@ -188,7 +266,12 @@ test("family photo, invitation, gallery, interaction and revocation", async ({
     .getByRole("button", { name: "Remove member" })
     .click();
   await expect(main.getByText(code)).toBeHidden();
+  await expect(main.getByText("4 of 5 invites left")).toBeVisible();
   expect((await guest.request.get(media!)).status()).toBe(404);
+  await guest.goBack();
+  await expect(guest).toHaveURL(detail);
+  await expect(guest.getByText("This relic is unavailable")).toBeVisible();
+  await expect(guest.getByText("Good memories!")).toHaveCount(0);
   await guest.reload();
   await expect(guest.getByText("This relic is unavailable")).toBeVisible();
   await guest.close();
@@ -203,22 +286,39 @@ test("family photo, invitation, gallery, interaction and revocation", async ({
 });
 
 test("invite-only signup refuses an invalid code", async ({ page }) => {
-  await page.goto("/auth/sign-up");
-  await page.getByLabel("First name").fill("Nope");
-  await page.getByLabel("Last name").fill("Reyes");
-  await page.getByLabel("Email").fill("nope@example.test");
-  await page.getByLabel("Password", { exact: true }).fill("Toast-244!parrot");
-  await page.getByLabel("HeartBox invite code").fill("ZZZZZZZZ");
-  await page.getByRole("button", { name: "Create account" }).click();
+  await submitSignup(page, "Nope", "ZZZZZZZZ");
   await expect(
     page.getByRole("alert").filter({ hasText: "Invalid invite code" }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/auth\/sign-up/);
 });
 
+test("the fifth signup hides the code and a sixth is refused", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const code = inviteCode("lastSpotCode");
+  await signup(page, "Elena", code);
+  await expect(page.getByText("No invites left")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Copy invite code" }),
+  ).toHaveCount(0);
+  await expect(page.getByText(code)).toHaveCount(0);
+  const guest = await browser.newPage({ baseURL });
+  await submitSignup(guest, "Blocked", code);
+  await expect(
+    guest.getByRole("alert").filter({ hasText: "used all its beta invites" }),
+  ).toBeVisible();
+  await expect(guest).toHaveURL(/\/auth\/sign-up/);
+  await guest.close();
+});
+
 test("a valid invite code joins the new account to that HeartBox", async ({
   page,
 }) => {
   await signup(page, "Ines");
-  await expect(page.getByRole("heading", { name: "Family wall" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Family wall" }),
+  ).toBeVisible();
 });
