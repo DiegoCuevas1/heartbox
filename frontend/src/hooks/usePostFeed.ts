@@ -1,87 +1,46 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { apiFetch } from "@/utils/api";
-import { Post } from "@/app/types/post";
+import type { Post } from "@/app/types/post";
+import { useApiData } from "./useApiData";
 
-export const PAGE_SIZE = 20;
+const PAGE_SIZE = 20;
 
-/**
- * Loads relics a page at a time from /api/user/posts (or the category feed).
- * `path` is the endpoint including any filters, e.g. "/api/user/posts?familyId=3".
- * Pass null to skip loading.
- */
-export function usePostFeed(path: string | null) {
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const requestId = useRef(0);
-
-  const fetchPage = useCallback(
-    async (before?: number) => {
-      if (!path) return [];
-      const sep = path.includes("?") ? "&" : "?";
-      const cursor = before ? `&before=${before}` : "";
-      const res = await apiFetch(`${path}${sep}limit=${PAGE_SIZE}${cursor}`);
-      if (!res.ok) {
-        const message = await res.text();
-        throw new Error(
-          message.replace(/["']/g, "") || "Could not load relics",
-        );
-      }
-      return (await res.json()) as Post[];
-    },
-    [path],
-  );
-
-  useEffect(() => {
-    const id = ++requestId.current;
-    setIsLoading(true);
-    setError(null);
-    setPosts([]);
-    fetchPage()
-      .then((page) => {
-        if (id !== requestId.current) return;
-        setPosts(page);
-        setHasMore(page.length === PAGE_SIZE);
-      })
-      .catch((e: Error) => {
-        if (id === requestId.current) setError(e.message);
-      })
-      .finally(() => {
-        if (id === requestId.current) setIsLoading(false);
-      });
-  }, [fetchPage]);
+/** Mounted with a key matching the feed URL, so cursors never span filters. */
+export function usePostFeed(path: string) {
+  const url = path + (path.includes("?") ? "&" : "?") + "limit=" + PAGE_SIZE;
+  const { data: posts, setData, error, retry } = useApiData<Post[]>(url);
+  const [isLoadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
+  const [reachedEnd, setReachedEnd] = useState(false);
+  const cursor = posts?.at(-1)?.id;
+  const hasMore = !!posts && posts.length >= PAGE_SIZE && !reachedEnd;
 
   const loadMore = useCallback(async () => {
-    if (isLoadingMore || !hasMore || posts.length === 0) return;
-    const id = requestId.current;
-    setIsLoadingMore(true);
+    if (!hasMore || !cursor || isLoadingMore) return;
+    setLoadingMore(true);
+    setLoadMoreError(false);
     try {
-      const page = await fetchPage(posts[posts.length - 1].id);
-      if (id !== requestId.current) return;
-      setPosts((prev) => [...prev, ...page]);
-      setHasMore(page.length === PAGE_SIZE);
-    } catch (e) {
-      if (id === requestId.current) setError((e as Error).message);
+      const res = await apiFetch(`${url}&before=${cursor}`);
+      if (!res.ok) throw new Error();
+      const page: Post[] = await res.json();
+      setData((previous) => [...(previous ?? []), ...page]);
+      setReachedEnd(page.length < PAGE_SIZE);
+    } catch {
+      setLoadMoreError(true);
     } finally {
-      setIsLoadingMore(false);
+      setLoadingMore(false);
     }
-  }, [fetchPage, hasMore, isLoadingMore, posts]);
-
-  const removePost = useCallback((postId: number) => {
-    setPosts((prev) => prev.filter((p) => p.id !== postId));
-  }, []);
+  }, [cursor, hasMore, isLoadingMore, setData, url]);
 
   return {
     posts,
-    isLoading,
-    isLoadingMore,
-    hasMore,
     error,
+    retry,
+    hasMore,
+    isLoadingMore,
     loadMore,
-    removePost,
+    loadMoreError,
   };
 }

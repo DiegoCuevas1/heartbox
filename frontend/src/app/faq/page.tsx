@@ -1,83 +1,70 @@
-"use client";
-import { useState } from "react";
+import { FiChevronDown, FiHelpCircle } from "react-icons/fi";
 
-const FAQS = [
-  {
-    title: "What is a HeartBox?",
-    content:
-      "A HeartBox is a private space for your family (or a close group of friends) to keep and share memories. Only people you invite can see what's inside.",
-  },
-  {
-    title: "What is a Relic?",
-    content:
-      "Anything you place in a HeartBox is a Relic: a photo, a video, a recipe, a story, a family tradition or a note about an heirloom. You can file relics under occasions like Christmas, Weddings or Birthdays so they're easy to find later.",
-  },
-  {
-    title: "How do I join a family's HeartBox?",
-    content:
-      "Ask someone already in it for the invite code. It's shown on the HeartBox page and in its settings. Then go to Families, choose Join, and enter the code.",
-  },
-  {
-    title: "How do I start a HeartBox for my family?",
-    content:
-      "Go to Families and create a new HeartBox. Give it a name and picture, then share the invite code with your relatives.",
-  },
-  {
-    title: "Who can see my relics?",
-    content:
-      "Only members of the HeartBox you placed them in. Your timeline shows relics from every HeartBox you belong to, but people in one HeartBox never see relics from another one unless they're a member of both.",
-  },
-  {
-    title: "Can I remove someone or change the invite code?",
-    content:
-      "Yes. The person who manages a HeartBox can edit its details, remove members and make a new invite code from HeartBox settings. Making a new code stops the old one from working.",
-  },
-  {
-    title: "Can I edit or delete a relic?",
-    content:
-      "Open the relic and use Edit or Delete. You can change relics you added; the HeartBox manager can also delete relics in their HeartBox.",
-  },
-  {
-    title: "Are there limits on uploads?",
-    content:
-      "Photos can be up to 10MB and are automatically resized to keep them quick to load. Videos can be up to 50MB, which is roughly a minute of phone video.",
-  },
-  {
-    title: "I forgot my password.",
-    content:
-      'Choose "Forgot Password?" on the sign-in page and we\'ll email you a link to set a new one.',
-  },
+export const metadata = { title: "Frequently asked questions" };
+
+const answers = [
+  [
+    "What is a HeartBox?",
+    "A HeartBox is a private space for a family or group of friends. Open HeartBoxes and choose Create a HeartBox to start one. Give it a name, add an optional photo and share the invite code privately.",
+  ],
+  [
+    "How do I join?",
+    "Sign up or sign in, open HeartBoxes and choose Join with code. If someone invited you directly, open Notifications to accept or decline.",
+  ],
+  [
+    "What is a relic?",
+    "A relic is a memory you share in one HeartBox. Choose Add a relic to write a note, tell a story or attach a photo or video. Give it a title and optionally choose an occasion.",
+  ],
+  [
+    "Who can see my relics?",
+    "Every current member of that HeartBox can read them, including people who join later. A connection can’t see your relics unless they also belong to that HeartBox. Sharing a link won’t grant access.",
+  ],
+  [
+    "How can I find an old memory?",
+    "Search for words in the title or description, filter your timeline by occasion, or open My HeartBox. Sent shows your own relics. Received shows what others have shared with your HeartBoxes.",
+  ],
+  [
+    "How do I connect with someone?",
+    "Open their profile through a shared HeartBox or search, then choose Add connection. Once they accept, you can find them in your profile’s connections list. You can change who can find you in Settings.",
+  ],
+  [
+    "How do invitations work?",
+    "Any member can share the invite code. The manager can also invite connections directly. Replacing the code or removing a member cancels outstanding invitations and makes the old code unusable.",
+  ],
+  [
+    "Can I edit or delete a relic?",
+    "Open your relic and select Edit to change its title, description or occasion. Delete removes the relic and its comments. The manager can also delete a relic from the HeartBox.",
+  ],
+  [
+    "What can I upload?",
+    "Each relic can include one photo up to 10 MB or one video up to 50 MB. Photos are resized for sharing. Keep a separate copy of the original file.",
+  ],
+  [
+    "What happens when I leave?",
+    "Your contributions stay on the family wall. If you’re the manager, the longest-standing active member takes over. A HeartBox needs at least one active member.",
+  ],
+  [
+    "How do I reset my password?",
+    "Choose Forgot password? on the sign-in page to request an email link. If you know your current password, open Settings and select Change password.",
+  ],
 ];
 
 export default function FAQ() {
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
-
   return (
-    <div className="flex-col flex max-w-2xl mx-auto px-4 py-4 text-black">
-      <h2 className="text-2xl border-b-4 font-bold border-[#3f8fcb] mb-4">
-        Frequently Asked Questions
-      </h2>
-      <ul className="flex flex-col divide-y">
-        {FAQS.map((faq, index) => {
-          const isOpen = activeIndex === index;
-          return (
-            <li key={faq.title}>
-              <button
-                type="button"
-                aria-expanded={isOpen}
-                onClick={() => setActiveIndex(isOpen ? null : index)}
-                className="w-full flex justify-between items-center py-3 text-left font-bold text-lg"
-              >
-                {faq.title}
-                <span aria-hidden className="text-[#d31c60] text-2xl">
-                  {isOpen ? "−" : "+"}
-                </span>
-              </button>
-              {isOpen && <p className="pb-4 text-gray-700">{faq.content}</p>}
-            </li>
-          );
-        })}
-      </ul>
+    <div className="mx-auto max-w-2xl px-4 py-8 lg:px-0">
+      <h1 className="hb-title mb-6">Frequently asked questions</h1>
+      <div className="hb-card divide-y divide-[var(--line)] px-5">
+        {answers.map(([question, answer]) => (
+          <details className="group" key={question}>
+            <summary className="flex cursor-pointer list-none items-center gap-3 py-5 font-bold hover:text-brand [&::-webkit-details-marker]:hidden">
+              <FiHelpCircle className="shrink-0 text-brand" size={20} />
+              {question}
+              <FiChevronDown className="ml-auto shrink-0 group-open:rotate-180" />
+            </summary>
+            <p className="pb-5 pl-8 leading-7 text-muted">{answer}</p>
+          </details>
+        ))}
+      </div>
     </div>
   );
 }

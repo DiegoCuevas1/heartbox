@@ -1,321 +1,245 @@
 "use client";
-import { apiFetch } from "@/utils/api";
-import { RELIC_CATEGORIES } from "@/utils/categories";
-import { compressImage } from "@/utils/compressImage";
 
-const MAX_IMAGE_MB = 10;
-const MAX_VIDEO_MB = 50;
-
-import { FormEvent, useContext, useEffect, useState } from "react";
-import { Family } from "../types";
 import Image from "next/image";
-import toast from "react-hot-toast";
-import { useUserContext } from "@/context/AuthContext";
-
-import { sanitize_res_msg } from "@/utils/utilFunctions";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
+import toast from "react-hot-toast";
+import { FiImage, FiLock, FiX } from "react-icons/fi";
+import { useFamilies } from "@/context/FamilyContext";
+import { apiError, apiFetch } from "@/utils/api";
+import { compressImage } from "@/utils/compressImage";
+import RelicFields from "./RelicFields";
 
-async function getData() {
-  try {
-    const res = await apiFetch(`/api/user/families`, {
-      method: "GET",
-    });
+const TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+];
+type Attachment = { file: File; src: string; type: "IMAGE" | "VIDEO" };
 
-    if (!res.ok) {
-      // Handle error cases
-      console.log("Failed Fetch");
-      return Error();
-    }
-
-    const data = await res.json();
-    // Process the data as needed
-    return data; // Add this line to return the data from the function
-  } catch (error: any) {
-    console.error("Error:", error.message);
-    throw error; // Rethrow the error to be caught by the calling code
-  }
-}
-
-export default function FormComponent() {
-  const user = useUserContext();
+export default function CreateRelic() {
+  const { families, loading, error, refreshFamilies } = useFamilies();
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const [category, setCategory] = useState<string>("");
-  const [mediaPreview, setMediaPreview] = useState<string | null>(null);
-  const [mediaType, setMediaType] = useState<"IMAGE" | "VIDEO" | null>(null);
-  const [mediaFile, setMediaFile] = useState<File | null>(null);
+  const params = useSearchParams();
+  const requestedFamily = params.get("familyId");
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  useEffect(
+    () => () => {
+      if (attachment) URL.revokeObjectURL(attachment.src);
+    },
+    [attachment],
+  );
 
-  const handleMediaChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const original = e.target.files?.[0];
-    if (!original) return;
-
-    const type = original.type.startsWith("image/")
-      ? "IMAGE"
-      : original.type.startsWith("video/")
-        ? "VIDEO"
-        : null;
-    if (!type) {
-      toast.error("Invalid file type. Please upload an image or video.");
+  async function selectFile(original?: File) {
+    if (!original || preparing || saving) return;
+    if (!TYPES.includes(original.type)) {
+      toast.error("Choose a JPEG, PNG, WebP, GIF, MP4, MOV or WebM file.");
       return;
     }
-
-    const file = type === "IMAGE" ? await compressImage(original) : original;
-    const limitMb = type === "IMAGE" ? MAX_IMAGE_MB : MAX_VIDEO_MB;
-    if (file.size > limitMb * 1024 * 1024) {
-      toast.error(
-        type === "IMAGE"
-          ? `Photos must be under ${MAX_IMAGE_MB}MB`
-          : `Videos must be under ${MAX_VIDEO_MB}MB (about a minute of video)`,
-      );
-      return;
-    }
-
-    setMediaType(type);
-    setMediaFile(file);
-
-    // Create preview URL
-    const previewUrl = URL.createObjectURL(file);
-    setMediaPreview(previewUrl);
-  };
-
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-
-    if (selectedFamily?.id === -1) {
-      toast.error("Pick a HeartBox for this relic!");
-      return;
-    }
-
-    const formData = new FormData();
-    formData.append("familyId", selectedFamily?.id.toString() || "");
-    formData.append(
-      "title",
-      (e.currentTarget.querySelector('[name="title"]') as HTMLInputElement)
-        ?.value || "",
-    );
-    formData.append(
-      "description",
-      (
-        e.currentTarget.querySelector(
-          '[name="description"]',
-        ) as HTMLTextAreaElement
-      )?.value || "",
-    );
-    formData.append("category", category);
-
-    if (mediaFile && mediaType) {
-      formData.append("media", mediaFile);
-      formData.append("media_type", mediaType);
-    }
-
-    setIsSubmitting(true);
+    const isPhoto = original.type.startsWith("image/");
+    setPreparing(true);
     try {
-      const res = await apiFetch("/api/user/posts", {
-        method: "POST",
-        body: formData,
+      const file = isPhoto ? await compressImage(original) : original;
+      const limit = isPhoto ? 10 : 50;
+      if (!file.size || file.size > limit * 1024 * 1024) {
+        toast.error(
+          file.size
+            ? `Choose a file up to ${limit} MB.`
+            : "That file is empty.",
+        );
+        return;
+      }
+      setAttachment({
+        file,
+        src: URL.createObjectURL(file),
+        type: isPhoto ? "IMAGE" : "VIDEO",
       });
+    } catch {
+      toast.error("Couldn’t open that file. Please choose another.");
+    } finally {
+      setPreparing(false);
+    }
+  }
 
-      const res_msg = await res.text();
-      if (res.ok) {
-        toast.success(sanitize_res_msg(res_msg));
-        router.push(`/families/${selectedFamily?.id}`);
-      } else toast.error(sanitize_res_msg(res_msg));
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || preparing) return;
+    const body = new FormData(event.currentTarget);
+    if (attachment) {
+      body.append("media", attachment.file);
+      body.append("media_type", attachment.type);
+    }
+    setSaving(true);
+    try {
+      const response = await apiFetch("/api/user/posts", {
+        method: "POST",
+        body,
+      });
+      if (response.ok) {
+        toast.success("Relic added to your HeartBox.");
+        router.replace(`/families/${body.get("familyId")}`);
+        return;
+      }
+      toast.error(await apiError(response, "Couldn’t add this relic."));
     } catch {
       toast.error(
-        "Could not reach HeartBox. Check your connection and try again.",
+        "Couldn’t reach HeartBox. Check your connection and try again.",
       );
-    } finally {
-      setIsSubmitting(false);
     }
-  };
-  const [familyModal, setFamilyModal] = useState(false);
-  const [selectedFamily, setSelectedFamily] = useState<Family | null>({
-    id: -1,
-    family_name: "",
-    family_description: "",
-    invite_code: "",
-    members: [],
-    family_picture: "",
-  });
-  const [families, setFamilies] = useState<Family[]>([]);
-  const toggleFamilyModal = () => {
-    setFamilyModal((prev) => !prev);
-  };
-  useEffect(() => {
-    async function fetchData() {
-      try {
-        const fetchedData = await getData();
-        // Process data or set it to state as needed
-        setFamilies(fetchedData);
-        const familyId = searchParams.get("familyId");
-        if (familyId) {
-          const family = fetchedData.find(
-            (f: { id: number }) => f.id === parseInt(familyId),
-          );
-          if (family) {
-            setSelectedFamily(family); // Set the selected family based on the URL param
-          }
-        }
-      } catch (error: any) {
-        console.error("Error in fetchData:", error.message);
-      }
-    }
-    fetchData();
-  }, [searchParams]);
-  const selectFamily = (index: number) => {
-    setSelectedFamily(families[index]);
-    setFamilyModal(false); // Close the modal upon selecting a family
-  };
+    setSaving(false);
+  }
+
+  if (loading) return <p role="status">Loading HeartBoxes…</p>;
+  if (error && !families.length) {
+    return (
+      <div role="alert" className="hb-card space-y-4 p-6">
+        <p>{error}</p>
+        <button className="hb-secondary" onClick={refreshFamilies}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  if (!families.length) {
+    return (
+      <div className="hb-card space-y-5 p-8 text-center">
+        <h2 className="text-xl">Choose who to share with first</h2>
+        <p className="text-muted">
+          Every relic belongs to a private HeartBox. Create one or join your
+          family with an invite code.
+        </p>
+        <Link className="hb-button" href="/families/add-family">
+          Create or join a HeartBox
+        </Link>
+      </div>
+    );
+  }
+
+  const defaultId =
+    requestedFamily ?? (families.length === 1 ? families[0].id : "");
+  const cancelUrl = families.some(
+    (family) => String(family.id) === requestedFamily,
+  )
+    ? `/families/${requestedFamily}`
+    : "/timeline";
   return (
-    <div className="flex-col flex">
-      <form className="flex-col flex space-y-1" onSubmit={handleSubmit}>
-        <div className="flex space-y-2 flex-col">
-          <label className="w-10 font-bold border-b-2 border-[#d31c60]">
-            Title
+    <form onSubmit={submit} className="hb-card p-5 sm:p-7">
+      <fieldset disabled={saving} className="min-w-0 space-y-5">
+        <div>
+          <label className="hb-label">
+            HeartBox
+            <select
+              required
+              name="familyId"
+              className="hb-input"
+              defaultValue={defaultId}
+            >
+              <option value="">Choose a HeartBox</option>
+              {families.map(({ id, family_name }) => (
+                <option key={id} value={id}>
+                  {family_name}
+                </option>
+              ))}
+            </select>
           </label>
-          <input
-            className="border-[#d31c60]  font-bold italic rounded-md px-2 border-2"
-            type="text"
-            name="title"
-            placeholder="Name this relic..."
-          />
+          <p className="mt-2 flex items-center gap-1.5 text-sm text-muted">
+            <FiLock size={14} aria-hidden className="shrink-0" />
+            Only members of this HeartBox can see your relic.
+          </p>
         </div>
-        <div className="flex space-y-2 flex-col">
-          <label className="w-24  font-bold border-b-2 border-[#d31c60]">
-            Description
-          </label>
-          <textarea
-            className="border-[#d31c60] font-bold italic rounded-md px-2 border-2"
-            rows={5}
-            name="description"
-            placeholder="Tell the story behind it..."
-          />
-        </div>
-        <div className="flex space-y-2 flex-col">
-          <label className="w-24  font-bold border-b-2 border-[#d31c60]">
-            Category
-          </label>
-          <select
-            className="border-[#d31c60]  font-bold italic rounded-md px-2 border-2"
-            name="category"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            <option value="">Select Category</option>
-            {RELIC_CATEGORIES.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="flex space-y-2 flex-col">
-          <label className="w-24 font-bold border-b-2 border-[#d31c60]">
-            Media
-          </label>
-          <input
-            type="file"
-            accept="image/*,video/*"
-            onChange={handleMediaChange}
-            className="border-[#d31c60] font-bold italic rounded-md px-2 border-2"
-          />
-          {mediaPreview && (
-            <div className="mt-2">
-              {mediaType === "IMAGE" ? (
-                <Image
-                  src={mediaPreview}
-                  alt="Preview"
-                  width={200}
-                  height={200}
-                  className="object-contain"
-                />
-              ) : (
-                <video src={mediaPreview} controls className="max-w-[200px]" />
-              )}
+        <RelicFields category={params.get("category") ?? undefined} />
+        {attachment ? (
+          <div className="space-y-2 rounded-xl bg-main p-3">
+            {attachment.type === "IMAGE" ? (
+              <Image
+                unoptimized
+                src={attachment.src}
+                alt="Photo preview"
+                width={640}
+                height={400}
+                className="max-h-72 w-full rounded-lg object-contain"
+              />
+            ) : (
+              <video
+                src={attachment.src}
+                controls
+                playsInline
+                aria-label="Video preview"
+                className="max-h-72 w-full rounded-lg bg-black"
+              />
+            )}
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="truncate text-muted">
+                {attachment.file.name}
+              </span>
               <button
                 type="button"
-                onClick={() => {
-                  setMediaPreview(null);
-                  setMediaFile(null);
-                  setMediaType(null);
-                }}
-                className="mt-2 text-[#d31c60]"
+                className="flex items-center gap-1 py-2 font-bold text-berry"
+                onClick={() => setAttachment(null)}
               >
-                Remove media
+                <FiX aria-hidden /> Remove
               </button>
             </div>
+          </div>
+        ) : (
+          <label
+            className={`flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-5 text-center text-sm focus-within:border-brand hover:border-brand ${dragging ? "border-brand bg-[var(--tint)]" : "border-[var(--line)] bg-[var(--sky)]"}`}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              if (event.dataTransfer.files.length > 1)
+                toast.error("Choose one photo or video per relic.");
+              else void selectFile(event.dataTransfer.files[0]);
+            }}
+          >
+            <FiImage className="text-brand" size={24} aria-hidden />
+            <span className="font-bold text-brand">
+              {preparing ? "Preparing attachment…" : "Add a photo or video"}
+            </span>
+            <span className="text-muted">
+              Optional · Photos up to 10 MB · Videos up to 50 MB
+            </span>
+            <input
+              type="file"
+              className="sr-only"
+              disabled={preparing}
+              accept={TYPES.join(",")}
+              onChange={(event) => {
+                void selectFile(event.currentTarget.files?.[0]);
+                event.currentTarget.value = "";
+              }}
+            />
+          </label>
+        )}
+        <div className="flex justify-end gap-3">
+          {!saving && (
+            <Link className="hb-secondary" href={cancelUrl}>
+              Cancel
+            </Link>
           )}
+          <button
+            type="submit"
+            disabled={preparing || saving}
+            className="hb-button"
+          >
+            {saving ? "Adding relic…" : "Add a relic"}
+          </button>
         </div>
-        <div className="flex mx-auto space-x-4">
-          <div className="flex-col flex space-y-2">
-            <div
-              onClick={toggleFamilyModal}
-              className="flex mx-auto bg-white py-4 px-5 border-2 border-[#d31c60] rounded-xl"
-            >
-              {selectedFamily?.family_name === "" ? (
-                <p className="text-white text-xl items-center justify-center text-center pb-1 px-[9px] bg-[#d31c60] rounded-full">
-                  +
-                </p>
-              ) : (
-                <Image
-                  src="/images/default_profpic.png"
-                  width={35}
-                  height={50}
-                  alt={""}
-                ></Image>
-              )}
-            </div>
-            <div className="flex justify-center">
-              <p className="flex bg-white border-2 border-[#d31c60] px-2 rounded-lg font-loves font-bold">
-                {selectedFamily?.family_name === ""
-                  ? "Select Family"
-                  : selectedFamily?.family_name}
-              </p>
-            </div>
-          </div>
-
-          <div className="items-center justify-center">
-            <button
-              className="bg-[#d31c60] mt-4 rounded-lg p-2 font-loves font-bold text-2xl text-white disabled:opacity-60"
-              type="submit"
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? "Uploading..." : "Submit"}
-            </button>
-          </div>
-        </div>
-      </form>
-      {familyModal && (
-        <ul className="flex-col bg-white ml-4 w-60 mt-2 border-2 border-[#d31c60] ">
-          {families.map((family, index) => (
-            <div
-              key={index}
-              className="flex-col justify-center flex hover:bg-[#f3d8e6] active:bg-[#f3d8e6]"
-            >
-              <div
-                onClick={() => selectFamily(index)}
-                className="flex  py-2  px-1 hover:cursor-pointer space-x-3"
-              >
-                <Image
-                  alt={`${family.family_name}'s family picture`}
-                  src={`/images/default_profpic.png`}
-                  width={40}
-                  height={40}
-                />
-                <p className="mt-2 text-center hover:underline">
-                  {family.family_name}
-                </p>
-              </div>
-
-              {index !== families.length - 1 && (
-                <div className="h-[2px] w-full bg-black" />
-              )}
-            </div>
-          ))}
-        </ul>
-      )}
-    </div>
+      </fieldset>
+    </form>
   );
 }

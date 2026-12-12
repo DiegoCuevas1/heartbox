@@ -1,15 +1,15 @@
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from rest_framework import serializers
 
-from .models import Comment, Connection, Family, UserProfile
+from .models import DEFAULT_PROFILE_PICTURE, Comment, Connection, Family, UserProfile
 
 
-def user_summary(user):
+def user_summary(user, visible):
     return {
         'id': user.id,
         'first_name': user.first_name,
         'last_name': user.last_name,
-        'profile_picture': user.profile_picture,
+        'profile_picture': user.profile_picture if visible else DEFAULT_PROFILE_PICTURE,
     }
 
 
@@ -26,6 +26,14 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         representation = super().to_representation(instance)
+        connection = self._connection_with(instance)
+        if connection and connection.status == "ACCEPTED":
+            representation["relationship"] = (
+                connection.from_label if connection.from_user_id == self._viewer().pk else connection.to_label
+            )
+        if not getattr(instance, 'profile_visible', True):
+            representation['profile_picture'] = DEFAULT_PROFILE_PICTURE
+            representation['connection_count'] = None
         request = self.context.get('request')
         if request and request.user == instance:
             # Families are only listed on your own profile.
@@ -48,7 +56,9 @@ class UserProfileSerializer(serializers.ModelSerializer):
         cache = self.context.get('_connections_by_user')
         if cache is None:
             cache = {}
-            for connection in Connection.objects.filter(Q(from_user=viewer) | Q(to_user=viewer)):
+            for connection in Connection.objects.filter(
+                Q(from_user=viewer) | Q(to_user=viewer), status__in=['PENDING', 'ACCEPTED']
+            ):
                 other = connection.to_user_id if connection.from_user_id == viewer.pk else connection.from_user_id
                 cache[other] = connection
             self.context['_connections_by_user'] = cache
@@ -82,14 +92,16 @@ class CommentSerializer(serializers.ModelSerializer):
         fields = ['id', 'user', 'post', 'message', 'datePosted', 'user_details', 'parent', 'parent_user', 'replies']
 
     def get_user_details(self, obj):
-        return user_summary(obj.user)
+        return user_summary(obj.user, obj.user_id in self.context['visible_authors'])
 
     def get_parent_user(self, obj):
-        return user_summary(obj.parent.user) if obj.parent_id else None
+        if obj.parent_id:
+            return user_summary(obj.parent.user, obj.parent.user_id in self.context['visible_authors'])
+        return None
 
     def get_replies(self, obj):
-        replies = sorted(obj.replies.all(), key=lambda r: r.datePosted)
-        return CommentSerializer(replies, many=True).data
+        replies = self.context.get('replies', {}).get(obj.pk, [])
+        return CommentSerializer(replies, many=True, context=self.context).data
 
 
 class FamilySerializer(serializers.ModelSerializer):
@@ -112,7 +124,10 @@ class FamilySerializer(serializers.ModelSerializer):
     def get_members(self, obj):
         if not self._viewer_is_member(obj):
             return None
-        members = obj.members.exclude(pk=self.context['request'].user.pk)
+        viewer = self.context['request'].user
+        members = obj.members.exclude(pk=viewer.pk).annotate(
+            profile_visible=Exists(UserProfile.objects.visible_to(viewer).filter(pk=OuterRef('pk')))
+        )
         return UserProfileSerializer(members, many=True, context={'request': self.context['request']}).data
 
     def get_invite_code(self, obj):

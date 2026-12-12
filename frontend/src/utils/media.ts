@@ -10,7 +10,9 @@ const CLOUDINARY_HOST = "https://res.cloudinary.com";
  * Pass roughly 2x the displayed width for sharp results on retina screens.
  */
 export function cldImage(publicId?: string | null, width = 800) {
-  if (!publicId) return "/images/default_profpic.png";
+  if (!publicId || publicId === "profile_pictures/default_prof")
+    return "/images/default_profpic.png";
+  if (publicId === "family_pictures/families") return "/images/icon-blue.png";
   if (publicId.startsWith("http") || publicId.startsWith("/")) return publicId;
   return `${CLOUDINARY_HOST}/${CLOUD_NAME}/image/upload/f_auto,q_auto,c_limit,w_${width}/${publicId}`;
 }
@@ -18,5 +20,6 @@ export function cldImage(publicId?: string | null, width = 800) {
 /** URL for a video stored in Cloudinary, compressed for streaming. */
 export function cldVideo(publicId?: string | null) {
   if (!publicId) return "";
+  if (publicId.startsWith("http") || publicId.startsWith("/")) return publicId;
   return `${CLOUDINARY_HOST}/${CLOUD_NAME}/video/upload/q_auto/${publicId}`;
 }

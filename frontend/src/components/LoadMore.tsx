@@ -3,44 +3,55 @@
 import { useEffect, useRef } from "react";
 
 type LoadMoreProps = {
-  hasMore: boolean;
   isLoading: boolean;
+  error: boolean;
   onLoadMore: () => void;
 };
 
-/** Loads the next page when scrolled into view, with a button as a fallback. */
+/** Auto-load until an error, then wait for an explicit retry. */
 export default function LoadMore({
-  hasMore,
   isLoading,
+  error,
   onLoadMore,
 }: LoadMoreProps) {
-  const ref = useRef<HTMLDivElement>(null);
-
+  const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const node = ref.current;
-    if (!node || !hasMore || typeof IntersectionObserver === "undefined")
+    if (
+      !node ||
+      isLoading ||
+      error ||
+      typeof IntersectionObserver === "undefined"
+    )
       return;
     const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) onLoadMore();
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          observer.disconnect();
+          onLoadMore();
+        }
       },
-      { rootMargin: "400px" },
+      { rootMargin: "300px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore, onLoadMore]);
-
-  if (!hasMore) return null;
+  }, [isLoading, error, onLoadMore]);
 
   return (
-    <div ref={ref} className="flex justify-center py-6">
+    <div className="space-y-2 text-center">
+      {error && (
+        <p role="alert" className="text-muted">
+          Couldn’t load more relics.
+        </p>
+      )}
       <button
+        ref={ref}
         type="button"
         onClick={onLoadMore}
         disabled={isLoading}
-        className="px-4 py-2 rounded-lg border-2 border-links text-links font-bold disabled:opacity-50"
+        className="hb-secondary"
       >
-        {isLoading ? "Loading..." : "Load more relics"}
+        {isLoading ? "Loading…" : error ? "Try again" : "Load more relics"}
       </button>
     </div>
   );

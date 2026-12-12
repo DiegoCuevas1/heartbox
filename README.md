@@ -1,122 +1,80 @@
 # HeartBox
 
-A private place for families (and close friends) to keep and share their memories.
-
-- A **HeartBox** is a private group, usually a family. People join with an invite code.
-- A **Relic** is anything placed in a HeartBox: a photo, video, recipe, story or tradition.
-  Relics can be filed under occasions (Christmas, Weddings, Birthdays, ...).
-- Your **timeline** shows relics from every HeartBox you belong to. Relics are never
-  visible outside the HeartBox they were placed in.
+HeartBox is a private family album. Create a HeartBox, invite someone, then share a story, photo or video as a **relic**. Members can browse a timeline, filter by occasion, open the Sent and Received galleries, leave hearts and reply to comments.
 
 Created by Diego Cuevas, Kyle Mantovani and Rob Mantovani.
 
-## Stack
+See the [release plan](PLAN.md) for the proposed family beta and remaining checks.
 
-| Part | Tech |
-|---|---|
-| Web app | Next.js 16 (App Router), React 19, Tailwind (`frontend/`) |
-| API | Django 5 + Django REST Framework, session auth (`backend/heartbox/`) |
-| Database | PostgreSQL 16 |
-| Media | Cloudinary (images resized on upload; delivered with `f_auto,q_auto` and a width) |
-| Hosting | Docker Compose + Caddy (automatic HTTPS) on one small server |
+## Local setup
 
-The browser only talks to one origin. `/api`, `/accounts`, `/admin` and `/static`
-go to Django; everything else goes to Next.js. In development Next.js does this
-forwarding (see `frontend/next.config.js`); in production Caddy does (see `Caddyfile`).
-This keeps the session and CSRF cookies first-party, so no CORS setup is needed.
+Use Python 3.12 and Node.js 22. From the repository root in PowerShell, install the dependencies once.
 
-## Local development
+```powershell
+python -m venv backend/heartbox/.venv
+backend/heartbox/.venv/Scripts/python.exe -m pip install -r backend/heartbox/requirements.txt
+npm.cmd ci --prefix frontend
+```
 
-Requirements: Python 3.12, Node 22, and Docker (for Postgres) or a local Postgres.
+On macOS or Linux, use `python3`, `backend/heartbox/.venv/bin/python` and `npm` in place of their Windows equivalents.
 
-```bash
-# 1. Database + API
-cd backend/heartbox
-cp .env.example .env            # add Cloudinary keys if you want uploads to work
-docker compose up -d db         # or point DATABASE_URL at your own Postgres
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py createsuperuser
-python manage.py runserver      # http://localhost:8000
+Start both servers from the repository root.
 
-# 2. Web app (new terminal)
+```powershell
+python start.py
+```
+
+Open [HeartBox](http://127.0.0.1:3000). The launcher applies pending migrations, starts Django on port 8000 and Next.js on port 3000. Press Ctrl+C to stop both. Restart after changing Python files. For a manual Django startup with hot reload, run `python manage.py runserver` from the activated backend environment and run `npm run dev` in `frontend` separately.
+
+Local development uses SQLite at `backend/heartbox/db.sqlite3` and stores uploads in `backend/heartbox/media/`. No secrets or external services are required. Password reset emails appear in the Django console. See [backend settings](backend/heartbox/.env.example) and [frontend settings](frontend/.env.example) for optional overrides in `backend/heartbox/.env` and `frontend/.env.local`.
+
+## Try sharing a memory
+
+1. Create an account and your first HeartBox. Choose **Add a relic** and save a photo or story.
+2. Copy the invite code. In a second browser profile or private window, create a second account and join with the code.
+3. Open the shared relic, add a heart or a comment, then check notifications in the first window.
+4. To invite people directly, open a member’s profile and send a connection request. After acceptance, a HeartBox manager can invite that connection. The recipient can join or decline from Notifications.
+
+Only members can browse a HeartBox. A connection alone grants no access to relics. Each person chooses their own private relationship labels. Profile visibility controls discovery and profile access. A member’s name still appears alongside their contributions.
+
+The manager can replace a code or remove members. When a manager leaves, the longest-standing remaining active member takes over. The last active member must invite someone before leaving. Managers must leave their HeartBoxes before deactivating their account. Deactivation retains existing contributions and requires an administrator to reactivate the account.
+
+## Checks
+
+Run these from the repository root in PowerShell.
+
+```powershell
+backend/heartbox/.venv/Scripts/python.exe backend/heartbox/manage.py check
+backend/heartbox/.venv/Scripts/python.exe backend/heartbox/manage.py makemigrations --check --dry-run
+backend/heartbox/.venv/Scripts/python.exe backend/heartbox/manage.py test api
+npm.cmd run lint --prefix frontend
+npm.cmd run typecheck --prefix frontend
+npm.cmd run build --prefix frontend
+```
+
+For browser tests, stop the local servers to free ports 3000 and 8000. Playwright starts both servers with a disposable database, isolated media and in-memory email.
+
+```powershell
 cd frontend
-cp .env.example .env.local
-npm install
-npm run dev                     # http://localhost:3000
+npx.cmd playwright install chromium
+npm.cmd run test:e2e
 ```
 
-Password-reset emails are printed to the Django console in development.
+On Windows with Edge installed, you can skip the Chromium installation and set `$env:HEARTBOX_BROWSER = "msedge"` before running the tests.
 
-> **Existing local databases:** migrations used to be gitignored, and the schema
-> changed (duplicate relations removed, `Family.creator` added, PINs hashed). The
-> simplest path is a fresh database: `docker compose down -v && docker compose up -d db`
-> then `python manage.py migrate`.
+## Architecture and storage
 
-### Checks
+- The [Next.js app](frontend/src/app) uses React, TypeScript and Tailwind. The [Django REST API](backend/heartbox/api/urls.py) uses session authentication and CSRF protection. Next.js proxies `/api/`, `/accounts/`, `/admin/` and `/static/` locally. [Caddy](Caddyfile) routes these paths in production. Check [API health](http://127.0.0.1:3000/api/health) through the same origin as the app.
+- New uploads are served through authenticated `/api/media/` routes that check access on every request. Photos are resized and re-encoded as WebP with EXIF removed. Default upload limits are 10 MB per image and 50 MB per video. Video playback depends on browser codec support.
+- Set all three Cloudinary credentials to use authenticated Cloudinary storage for new files. Leave all three blank for local storage. Keep existing storage available when changing providers. Legacy Cloudinary public IDs still resolve through their original delivery URLs. These files need a separate migration to restrict access to previously public links.
 
-```bash
-cd backend/heartbox && python manage.py test api      # needs Postgres
-cd frontend && npm run lint && npm run typecheck && npm run build
-```
+## Deployment
 
-CI runs the same checks on every pull request (`.github/workflows/ci.yml`).
+The [Compose stack](docker-compose.yml) runs PostgreSQL 16, Django, Next.js and Caddy. Back up your database and uploads before upgrading. For older databases without Django migration history, reconcile the existing schema with the migrations on a copy first.
 
-## Deploying
+1. Point a domain at the server. Copy the root [.env.example](.env.example) to `.env`. Set the domain, a unique Django secret, a strong URL-safe PostgreSQL password and working SMTP settings. Keep credentials outside version control.
+2. Run `docker compose up -d --build`. The API image build collects static files, and its entrypoint runs migrations at startup. Caddy handles HTTPS.
+3. Run `docker compose exec backend python manage.py createsuperuser` for the Django admin. Verify the public `/api/health` endpoint, password reset and private photo playback.
+4. Schedule backups for PostgreSQL and the `heartbox_media` volume or your configured external storage. Verify that you can restore them.
 
-The cheapest reliable setup is one small VPS (Hetzner, DigitalOcean, Lightsail;
-2 GB RAM is plenty to start) running `docker-compose.yml`:
-
-1. Point your domain's DNS `A` record at the server.
-2. On the server: clone the repo, `cp .env.example .env`, fill in `DOMAIN`,
-   `SECRET_KEY`, `POSTGRES_PASSWORD`, Cloudinary keys and SMTP settings.
-3. `docker compose up -d --build`. Caddy fetches the HTTPS certificate on first request.
-   Migrations run automatically when the API container starts.
-4. `docker compose exec backend python manage.py createsuperuser` for `/admin`.
-5. Back up Postgres, for example with a nightly cron:
-   `docker compose exec -T db pg_dump -U heartbox heartbox | gzip > backup-$(date +%F).sql.gz`
-   and copy it off the server (e.g. to Cloudflare R2 or Backblaze B2).
-
-Social login (Google/Facebook/GitHub) needs the provider keys in `.env` and the
-callback URL `https://<DOMAIN>/accounts/<provider>/login/callback/` registered with
-each provider.
-
-### Other hosting options
-
-- **Frontend on Vercel, API on Render/Railway/Fly:** set `BACKEND_URL` in Vercel to the
-  API's URL so Next.js proxies `/api`. Note that Vercel's free Hobby plan does not allow
-  commercial use.
-- **Managed Postgres** (Neon, Supabase, Render): set `DATABASE_URL`.
-
-## Keeping running costs down
-
-Media storage and bandwidth are the main costs. The app already:
-
-- compresses photos in the browser before upload (usually under 1 MB each) and caps
-  uploads at 10 MB for images and 50 MB for videos (`MAX_*_UPLOAD_BYTES`);
-- downscales images to at most 2048 px when they are stored;
-- serves images at the size the layout needs, in modern formats (`src/utils/media.ts`);
-- paginates feeds (20 relics per page) and polls notifications once a minute, only
-  while the tab is visible.
-
-If Cloudinary's free tier runs out, the next step is moving storage to Cloudflare R2
-(no egress fees) with direct browser uploads.
-
-## API overview
-
-All endpoints are under `/api/` and need a signed-in session unless noted.
-
-| Endpoint | Purpose |
-|---|---|
-| `POST user/sign-up`, `user/sign-in`, `user/logout`; `GET user/check-login` | Auth (sign-up, sign-in and check-login are public) |
-| `POST user/forgot-password`, `user/reset-password` | Password reset (public, rate limited) |
-| `GET/POST user/families`; `PATCH user/families/<id>/settings`; `POST .../remove-member` | HeartBoxes |
-| `POST user/families/join-family`, `PATCH user/families/leave-family` | Membership |
-| `GET user/posts` (`?familyId=`, `?userId=`, `?postId=`, `?before=&limit=`) | Relic feeds |
-| `POST user/posts`; `PATCH/DELETE user/posts/<id>`; `POST/DELETE user/posts/<id>/like` | Relics |
-| `GET user/posts/category/<slug>/`, `GET user/categories` | Categories |
-| `GET/POST/DELETE user/comments` | Comments |
-| `GET user/search?q=` | People, HeartBoxes and relics you can see |
-| `GET user/notifications`, `user/notification/count` | Notifications |
-| `GET api/health` | Health check (public) |
+Optional Google, Facebook and GitHub sign-in requires each provider’s client ID and secret. Register `https://<DOMAIN>/accounts/<provider>/login/callback/` with that provider. Use `google`, `facebook` or `github` for the provider name.

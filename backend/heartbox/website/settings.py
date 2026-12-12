@@ -63,7 +63,6 @@ INSTALLED_APPS = [
     "allauth.socialaccount.providers.facebook",
     "allauth.socialaccount.providers.github",
     "cloudinary",
-    "cloudinary_storage",
 ]
 
 SOCIALACCOUNT_PROVIDERS = {
@@ -112,9 +111,10 @@ MIDDLEWARE = [
 # The frontend proxies /api and /accounts to Django, so browsers see a single
 # origin and CORS is normally not needed. Only list origins here if the
 # frontend calls the API directly from another domain.
-CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:3000")
+DEFAULT_ORIGINS = FRONTEND_URL if IS_PRODUCTION else f"{FRONTEND_URL},http://127.0.0.1:3000"
+CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", DEFAULT_ORIGINS)
 CORS_ALLOW_CREDENTIALS = True
-CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", "http://localhost:3000")
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", DEFAULT_ORIGINS)
 
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 30  # 30 days
@@ -155,10 +155,12 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "website.wsgi.application"
 
-# DATABASE_URL example: postgres://user:password@host:5432/dbname
+# Keep local data in this project regardless of the working directory.
+if IS_PRODUCTION and not os.getenv("DATABASE_URL"):
+    raise ImproperlyConfigured("DATABASE_URL must be set in production.")
 DATABASES = {
     "default": dj_database_url.config(
-        default="postgres://postgres:postgres@localhost:5432/heartbox",
+        default=f"sqlite:///{(BASE_DIR / 'db.sqlite3').as_posix()}",
         conn_max_age=int(os.getenv("DB_CONN_MAX_AGE", "60")),
         conn_health_checks=True,
     )
@@ -200,19 +202,23 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+MEDIA_ROOT = BASE_DIR / "media"
 STORAGES = {
-    "default": {"BACKEND": "cloudinary_storage.storage.MediaCloudinaryStorage"},
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "api.UserProfile"
 
-CLOUDINARY_STORAGE = {
-    "CLOUD_NAME": os.getenv("CLOUDINARY_CLOUD_NAME"),
-    "API_KEY": os.getenv("CLOUDINARY_API_KEY"),
-    "API_SECRET": os.getenv("CLOUDINARY_API_SECRET"),
+CLOUDINARY = {
+    "cloud_name": os.getenv("CLOUDINARY_CLOUD_NAME"),
+    "api_key": os.getenv("CLOUDINARY_API_KEY"),
+    "api_secret": os.getenv("CLOUDINARY_API_SECRET"),
 }
+USE_CLOUDINARY = all(CLOUDINARY.values())
+if any(CLOUDINARY.values()) and not USE_CLOUDINARY:
+    raise ImproperlyConfigured("Set all three CLOUDINARY_* credentials or leave them all blank.")
 
 # Upload limits enforced by the API (bytes). Keep these small: media storage
 # and bandwidth are the largest running cost.

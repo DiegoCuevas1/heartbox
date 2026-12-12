@@ -1,147 +1,174 @@
 "use client";
-import { apiFetch } from "@/utils/api";
-import { Post } from "@/app/types/post";
-import { use, FormEvent, useEffect, useState } from "react";
+
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { use, useState, type FormEvent } from "react";
 import toast from "react-hot-toast";
-import { useUserContext } from "@/context/AuthContext";
-import { sanitize_res_msg } from "@/utils/utilFunctions";
-import PostCard from "@/components/postCard";
+import { FiArrowLeft, FiEdit2, FiTrash2 } from "react-icons/fi";
+import type { Post } from "@/app/types/post";
+import RelicFields from "@/app/create-post/RelicFields";
 import CommentSection from "@/components/CommentSection";
+import PostCard from "@/components/postCard";
+import Dialog from "@/components/modals/Dialog";
+import ConfirmDialog from "@/components/modals/ConfirmDialog";
+import { useUserContext } from "@/context/AuthContext";
+import { useApiData } from "@/hooks/useApiData";
+import { apiError, apiFetch } from "@/utils/api";
 
-async function getData(postId: string) {
-  try {
-    const res = await apiFetch(`/api/user/posts?postId=${postId}`, {
-      method: "GET",
-    });
-
-    if (!res.ok) {
-      // Handle error cases
-      throw Error("You are not a member of this family");
-    }
-
-    const data = await res.json();
-    // Process the data as needed
-    return data; // Add this line to return the data from the function
-  } catch (error: any) {
-    return error; // Rethrow the error to be caught by the calling code
-  }
+export default function PostPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
+  return <Detail key={id} id={id} />;
 }
 
-export default function PostPage(props: { params: Promise<{ id: string }> }) {
-  const params = use(props.params);
-  const [post, setPost] = useState<Post | null>();
-  const [notFound, setNotFound] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
+function Detail({ id }: { id: string }) {
   const { user } = useUserContext();
   const router = useRouter();
-  const postId = params.id;
+  const {
+    data: post,
+    setData,
+    error,
+    retry,
+  } = useApiData<Post>(`/api/user/posts?postId=${encodeURIComponent(id)}`);
+  const [action, setAction] = useState<"edit" | "delete" | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    async function fetchData() {
-      const fetchedData = await getData(postId);
-      if (fetchedData instanceof Error) setNotFound(true);
-      else setPost(fetchedData);
+  async function deleteRelic() {
+    if (!post || busy) return;
+    setBusy(true);
+    try {
+      const response = await apiFetch(`/api/user/posts/${post.id}`, {
+        method: "DELETE",
+      });
+      if (response.ok) {
+        toast.success("Relic deleted.");
+        router.replace(`/families/${post.family_details.id}`);
+        return;
+      }
+      toast.error(await apiError(response, "Couldn’t delete this relic."));
+    } catch {
+      toast.error("Couldn’t delete this relic. Try again.");
     }
-    fetchData();
-  }, [postId]);
-
-  const isAuthor = !!post && !!user && post.user_details.id === user.id;
-
-  const deleteRelic = async () => {
-    if (!post || !confirm("Delete this relic? This can't be undone.")) return;
-    const res = await apiFetch(`/api/user/posts/${post.id}`, {
-      method: "DELETE",
-    });
-    const msg = sanitize_res_msg(await res.text());
-    if (res.ok) {
-      toast.success(msg);
-      router.push(`/families/${post.family_details.id}`);
-    } else toast.error(msg);
-  };
-
-  const saveEdit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!post) return;
-    const form = new FormData(e.currentTarget);
-    const res = await apiFetch(`/api/user/posts/${post.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: form.get("title"),
-        description: form.get("description"),
-      }),
-    });
-    if (res.ok) {
-      setPost(await res.json());
-      setIsEditing(false);
-      toast.success("Relic updated");
-    } else toast.error(sanitize_res_msg(await res.text()));
-  };
-
-  if (notFound) {
-    return (
-      <p className="text-center mt-10 text-lg">
-        This relic doesn&apos;t exist, or it&apos;s in a HeartBox you&apos;re
-        not part of.
-      </p>
-    );
+    setBusy(false);
+    setAction(null);
   }
 
+  async function saveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!post || busy) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    try {
+      const response = await apiFetch(`/api/user/posts/${post.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.fromEntries(form.entries())),
+      });
+      if (!response.ok) {
+        toast.error(await apiError(response, "Couldn’t save your edits."));
+        return;
+      }
+      setData(await response.json());
+      setAction(null);
+      toast.success("Relic updated.");
+    } catch {
+      toast.error("Couldn’t save your edits. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (error) {
+    return (
+      <div role="alert" className="hb-card space-y-4 p-8 text-center">
+        <h1 className="text-xl">This relic is unavailable</h1>
+        <p className="text-muted">
+          It may have been deleted, or you may need to join its HeartBox.
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Link className="hb-secondary" href="/timeline">
+            Back to timeline
+          </Link>
+          <button className="hb-button" onClick={retry}>
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (!post)
+    return (
+      <p role="status" className="text-muted">
+        Loading relic…
+      </p>
+    );
+  const isAuthor = user?.id === post.user_details.id;
   return (
-    <div className="flex-col mt-2">
-      {post && (
-        <>
-          {isEditing ? (
-            <form onSubmit={saveEdit} className="flex flex-col gap-2 p-4">
-              <input
-                name="title"
-                defaultValue={post.title}
-                maxLength={200}
-                required
-                className="border-2 border-[#d31c60] rounded-md px-2 py-1 font-bold"
-              />
-              <textarea
-                name="description"
-                defaultValue={post.message}
-                rows={5}
-                className="border-2 border-[#d31c60] rounded-md px-2 py-1"
-              />
-              <div className="flex gap-2">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-bold">
+        <Link
+          href="/timeline"
+          className="mr-auto flex items-center gap-2 py-2 text-brand hover:underline"
+        >
+          <FiArrowLeft /> Timeline
+        </Link>
+        {isAuthor && (
+          <button
+            className="flex items-center gap-2 py-2 text-brand hover:underline"
+            onClick={() => setAction("edit")}
+          >
+            <FiEdit2 /> Edit
+          </button>
+        )}
+        {(isAuthor || post.family_details.is_creator) && (
+          <button
+            className="flex items-center gap-2 py-2 text-berry hover:underline"
+            aria-label="Delete relic"
+            onClick={() => setAction("delete")}
+          >
+            <FiTrash2 /> Delete
+          </button>
+        )}
+      </div>
+      <PostCard post={post} detail />
+      <CommentSection
+        postId={post.id}
+        authorId={post.user_details.id}
+        onCountChange={(comments_count) => setData({ ...post, comments_count })}
+      />
+      {action === "delete" && (
+        <ConfirmDialog
+          title="Delete relic?"
+          message={`“${post.title}” and all of its comments will be permanently deleted for everyone in this HeartBox.`}
+          confirm="Delete relic"
+          busy={busy}
+          onClose={() => setAction(null)}
+          onConfirm={deleteRelic}
+        />
+      )}
+      {action === "edit" && (
+        <Dialog title="Edit relic" busy={busy} onClose={() => setAction(null)}>
+          <form onSubmit={saveEdit}>
+            <fieldset className="min-w-0 space-y-4" disabled={busy}>
+              <RelicFields post={post} />
+              <div className="flex flex-wrap justify-end gap-2">
                 <button
-                  type="submit"
-                  className="bg-[#d31c60] text-white font-bold rounded-lg px-3 py-1"
+                  type="button"
+                  className="hb-secondary"
+                  onClick={() => setAction(null)}
                 >
-                  Save
-                </button>
-                <button type="button" onClick={() => setIsEditing(false)}>
                   Cancel
                 </button>
+                <button className="hb-button">
+                  {busy ? "Saving…" : "Save changes"}
+                </button>
               </div>
-            </form>
-          ) : (
-            <PostCard post={post} />
-          )}
-          {isAuthor && !isEditing && (
-            <div className="flex justify-end gap-4 px-4 text-sm">
-              <button
-                type="button"
-                onClick={() => setIsEditing(true)}
-                className="text-links hover:underline"
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                onClick={deleteRelic}
-                className="text-red-600 hover:underline"
-              >
-                Delete
-              </button>
-            </div>
-          )}
-          <CommentSection postId={post.id} />
-        </>
+            </fieldset>
+          </form>
+        </Dialog>
       )}
     </div>
   );

@@ -20,6 +20,9 @@ local_settings.py
 
 # Ignore virtual environment folder
 venv/
+.venv/
+*.sqlite3*
+media/
 
 
 

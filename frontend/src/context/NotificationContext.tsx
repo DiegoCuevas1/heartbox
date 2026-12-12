@@ -1,16 +1,20 @@
 "use client";
 import { apiFetch } from "@/utils/api";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import { useUserContext } from "./AuthContext";
 
 const POLL_INTERVAL_MS = 60_000;
 
 interface NotificationContextType {
   unreadCount: number;
-  setUnreadCount: (count: number) => void;
-  decrementUnreadCount: () => void;
-  resetUnreadCount: () => void;
+  refreshCount: () => Promise<void>;
 }
 
 const NotificationContext = createContext<NotificationContextType | undefined>(
@@ -25,27 +29,19 @@ export function NotificationProvider({
   const [unreadCount, setUnreadCount] = useState(0);
   const { isAuthenticated } = useUserContext();
 
-  const decrementUnreadCount = () => {
-    setUnreadCount((prev) => Math.max(0, prev - 1));
-  };
-
-  const resetUnreadCount = () => {
-    setUnreadCount(0);
-  };
+  const refreshCount = useCallback(async () => {
+    try {
+      const response = await apiFetch("/api/user/notification/count");
+      if (response.ok) {
+        const data = await response.json();
+        setUnreadCount(data.count);
+      }
+    } catch (error) {
+      console.error("Error fetching notification count:", error);
+    }
+  }, []);
 
   useEffect(() => {
-    const fetchUnreadCount = async () => {
-      try {
-        const response = await apiFetch("/api/user/notification/count");
-        if (response.ok) {
-          const data = await response.json();
-          setUnreadCount(data.count);
-        }
-      } catch (error) {
-        console.error("Error fetching notification count:", error);
-      }
-    };
-
     if (!isAuthenticated) return;
 
     // Poll only while the tab is visible; refresh as soon as it comes back.
@@ -54,8 +50,8 @@ export function NotificationProvider({
     let interval: ReturnType<typeof setInterval> | undefined;
     const start = () => {
       if (interval) return;
-      fetchUnreadCount();
-      interval = setInterval(fetchUnreadCount, POLL_INTERVAL_MS);
+      void refreshCount();
+      interval = setInterval(refreshCount, POLL_INTERVAL_MS);
     };
     const stop = () => {
       clearInterval(interval);
@@ -70,15 +66,13 @@ export function NotificationProvider({
       stop();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, refreshCount]);
 
   return (
     <NotificationContext.Provider
       value={{
         unreadCount,
-        setUnreadCount,
-        decrementUnreadCount,
-        resetUnreadCount,
+        refreshCount,
       }}
     >
       {children}

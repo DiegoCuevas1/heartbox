@@ -9,6 +9,23 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
 
+/** Django returns both JSON strings and DRF detail objects. Never render proxy error pages. */
+export async function apiError(
+  res: Response,
+  fallback = "Something went wrong. Please try again.",
+) {
+  if (res.status === 413)
+    return "That file is too large. Choose a smaller file.";
+  if (res.status >= 500)
+    return "HeartBox is unavailable. Please try again in a moment.";
+  const data = await res.json().catch(() => null);
+  const message =
+    typeof data === "string"
+      ? data
+      : (data?.detail ?? data?.message ?? data?.error);
+  return typeof message === "string" && message.trim() ? message : fallback;
+}
+
 let csrfPromise: Promise<void> | null = null;
 
 /** Make sure the csrftoken cookie exists (Django sets it on check-login). */
@@ -40,10 +57,14 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
     if (token) headers.set("X-CSRFToken", token);
   }
 
-  return fetch(`${API_BASE}${path}`, {
+  const response = await fetch(`${API_BASE}${path}`, {
     ...init,
     method,
     headers,
     credentials: "include",
   });
+  if (response.status === 403 && path !== "/api/user/check-login") {
+    window.dispatchEvent(new Event("heartbox:session"));
+  }
+  return response;
 }

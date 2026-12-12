@@ -27,6 +27,23 @@ RELIC_CATEGORIES = [
 
 
 class UserProfileManager(BaseUserManager):
+    def visible_to(self, viewer):
+        """Apply the same profile permissions to lookup, search and photos."""
+        relationship = Connection.objects.filter(
+            Q(from_user=viewer, to_user=models.OuterRef('pk')) |
+            Q(to_user=viewer, from_user=models.OuterRef('pk'))
+        )
+        in_circle = (
+            models.Exists(Family.objects.filter(members=viewer).filter(members=models.OuterRef('pk'))) |
+            models.Exists(relationship.filter(status__in=['ACCEPTED', 'PENDING']))
+        )
+        return self.filter(is_active=True).filter(
+            Q(pk=viewer.pk) |
+            Q(profile_visibility='everyone') |
+            (Q(profile_visibility='circle') & in_circle) |
+            (Q(profile_visibility='connections') & models.Exists(relationship.filter(status='ACCEPTED')))
+        )
+
     def create_user(self, email, first_name, last_name, birthdate=None, pin=None, password=None, profile_picture=None):
         if not email:
             raise ValueError(_('You must provide an email address'))
@@ -59,6 +76,10 @@ class UserProfile(AbstractBaseUser, PermissionsMixin):
     # Stored hashed, like a password.
     pin = models.CharField(_('PIN'), max_length=128, blank=True)
     profile_picture = models.CharField('profile picture', max_length=255, default=DEFAULT_PROFILE_PICTURE)
+    profile_visibility = models.CharField(max_length=12, default='circle')
+    notify_likes = models.BooleanField(default=True)
+    notify_comments = models.BooleanField(default=True)
+    notify_family = models.BooleanField(default=True)
     is_staff = models.BooleanField(_('staff status'), default=False)
     is_active = models.BooleanField(_('active'), default=True)
     date_joined = models.DateTimeField(default=timezone.now)
@@ -112,6 +133,9 @@ class Connection(models.Model):
         default='PENDING'
     )
     relationship_type = models.CharField(max_length=20, choices=RELATIONSHIP_CHOICES, default='FRIEND')
+    # Each person privately labels the other end of an accepted connection.
+    from_label = models.CharField(max_length=40, blank=True)
+    to_label = models.CharField(max_length=40, blank=True)
 
     class Meta:
         unique_together = ('from_user', 'to_user')
@@ -183,6 +207,7 @@ class Family(models.Model):
     def regenerate_invite_code(self):
         self.invite_code = Family.objects.generate_invite_code()
         self.save(update_fields=['invite_code'])
+        self.family_notifications.filter(notification_type='GROUP_INVITATION').delete()
 
 
 class Category(models.Model):
@@ -234,7 +259,7 @@ class Post(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     likes = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name='liked_posts', blank=True)
     media_type = models.CharField(max_length=10, choices=[('IMAGE', 'Image'), ('VIDEO', 'Video')], null=True, blank=True)
-    media_url = models.CharField(max_length=500, null=True, blank=True)  # Cloudinary public_id
+    media_url = models.CharField(max_length=500, null=True, blank=True)  # Private API path or legacy public_id
     categories = models.ManyToManyField('Category', related_name='posts', blank=True)
 
     objects = PostManager()
@@ -267,6 +292,14 @@ class Comment(models.Model):
 
 
 class NotificationManager(models.Manager):
+    def visible_to(self, viewer):
+        """Don't expose old notifications or their comments after membership ends."""
+        return self.filter(recipient=viewer).filter(
+            Q(family_joined=None) | Q(family_joined__in=viewer.families.all()) |
+            Q(notification_type='GROUP_INVITATION', connection__status='ACCEPTED', sender__is_active=True),
+            Q(post_mentioned=None) | Q(post_mentioned__family__in=viewer.families.all()),
+        )
+
     def create_notif(self, notification_type, sender, recipient, connection=None, post_mentioned=None,
                      family_joined=None, comment=None, timestamp=None):
         return self.create(

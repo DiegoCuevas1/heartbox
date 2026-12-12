@@ -14,7 +14,8 @@ COPY . .
 # Static files for the Django admin (served by WhiteNoise).
 RUN DJANGO_ENV=build SECRET_KEY=build python manage.py collectstatic --noinput
 
-RUN useradd --create-home heartbox && chown -R heartbox /app
+RUN sed -i 's/\r$//' entrypoint.sh && chmod +x entrypoint.sh \
+    && useradd --create-home heartbox && mkdir -p /app/media && chown -R heartbox /app
 USER heartbox
 
 EXPOSE 8000

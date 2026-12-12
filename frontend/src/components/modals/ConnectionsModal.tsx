@@ -1,128 +1,174 @@
 "use client";
-import { cldImage } from "@/utils/media";
-import { apiFetch } from "@/utils/api";
-import { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { User } from "@/app/types";
-import Link from "next/link";
-import Image from "next/image";
 
-interface ConnectionsModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  userId: string;
-}
+import Image from "next/image";
+import Link from "next/link";
+import { useState } from "react";
+import toast from "react-hot-toast";
+import { useApiData } from "@/hooks/useApiData";
+import { cldImage } from "@/utils/media";
+import { apiFetch, apiError } from "@/utils/api";
+import type { User } from "@/app/types";
+import Dialog from "./Dialog";
+import ConnectionActions from "@/app/profile/ConnectionActions";
+
+const labels = [
+  "Mother",
+  "Father",
+  "Parent",
+  "Sister",
+  "Brother",
+  "Sibling",
+  "Daughter",
+  "Son",
+  "Child",
+  "Partner",
+  "Grandparent",
+  "Grandchild",
+  "Aunt",
+  "Uncle",
+  "Cousin",
+  "Friend",
+  "Colleague",
+  "Other",
+];
 
 export default function ConnectionsModal({
-  isOpen,
   onClose,
-  userId,
-}: ConnectionsModalProps) {
-  const [connections, setConnections] = useState<User[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  onChange,
+}: {
+  onClose: () => void;
+  onChange: () => void;
+}) {
+  const { data, setData, error, retry } = useApiData<User[]>(
+    "/api/user/connections",
+  );
+  const [query, setQuery] = useState("");
+  const [saving, setSaving] = useState(false);
+  const results = data?.filter((person) =>
+    [person.first_name, person.last_name, person.relationship]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
 
-  const filteredConnections = connections.filter((connection) => {
-    const fullName =
-      `${connection.first_name} ${connection.last_name}`.toLowerCase();
-    return fullName.includes(searchQuery.toLowerCase());
-  });
-
-  useEffect(() => {
-    if (isOpen) {
-      async function fetchConnections() {
-        try {
-          const response = await apiFetch(`/api/user/connections`);
-          if (!response.ok) throw new Error("Failed to fetch connections");
-          const data = await response.json();
-          setConnections(data);
-        } catch (error) {
-          console.error("Error fetching connections:", error);
-        } finally {
-          setIsLoading(false);
-        }
-      }
-      fetchConnections();
+  async function label(person: User, relationship: string) {
+    setSaving(true);
+    try {
+      const response = await apiFetch("/api/user/connections", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          connectionId: person.connectionId,
+          relationship,
+        }),
+      });
+      if (!response.ok) return toast.error(await apiError(response));
+      setData(
+        (previous) =>
+          previous &&
+          previous.map((user) =>
+            user.id === person.id ? { ...user, relationship } : user,
+          ),
+      );
+      toast.success("Relationship saved");
+    } catch {
+      toast.error("Couldn’t save this relationship.");
+    } finally {
+      setSaving(false);
     }
-  }, [isOpen, userId, connections.length]);
-
-  if (!isOpen) return null;
+  }
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center"
-        onClick={onClose}
-      >
-        <motion.div
-          initial={{ scale: 0.95, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          exit={{ scale: 0.95, opacity: 0 }}
-          onClick={(e) => e.stopPropagation()}
-          className="bg-white rounded-lg p-6 w-full max-w-md max-h-[80vh] overflow-y-auto relative"
-        >
-          {/* Search input */}
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold text-gray-900">Connections</h2>
-            <button
-              onClick={onClose}
-              className="text-gray-500 hover:text-gray-700 font-bold text-3xl"
-            >
-              ×
-            </button>
-          </div>
-          <div className="mb-4">
-            <input
-              type="text"
-              placeholder="Search connections..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full mt-2 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-links focus:border-transparent"
-            />
-          </div>
-          {/* Modal content */}
-          {isLoading ? (
-            <div className="flex justify-center items-center py-8">
-              <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-links"></div>
-            </div>
-          ) : connections.length === 0 ? (
-            <div>You have no connections how?</div>
-          ) : filteredConnections.length === 0 ? (
-            <div className="text-center text-gray-500 py-4">
-              No connections found matching your search.
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {filteredConnections.map((connection) => (
-                <Link
-                  key={connection.id}
-                  href={`/profile/${connection.id}`}
-                  onClick={onClose}
+    <Dialog title="My connections" onClose={onClose} busy={saving}>
+      {error ? (
+        <div role="alert" className="space-y-3">
+          <p>Couldn’t load your connections.</p>
+          <button className="hb-secondary" onClick={retry}>
+            Try again
+          </button>
+        </div>
+      ) : !data ? (
+        <p role="status">Loading connections…</p>
+      ) : !data.length ? (
+        <p className="text-muted">
+          Visit a family member’s profile to send your first connection request.
+        </p>
+      ) : (
+        <>
+          <input
+            className="hb-input"
+            type="search"
+            aria-label="Search connections"
+            placeholder="Search by name or relationship"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <p className="my-3 text-sm text-muted">
+            Only you can see the relationships you choose.
+          </p>
+          {!results?.length && (
+            <p role="status" className="text-muted">
+              No matching connections.
+            </p>
+          )}
+          <div className="divide-y divide-[var(--line)]">
+            {results?.map((person) => {
+              const name = person.first_name + " " + person.last_name;
+              return (
+                <div
+                  key={person.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-3"
                 >
-                  <div className="flex items-center space-x-4 p-2 hover:bg-gray-50 rounded-lg cursor-pointer">
+                  <div className="flex min-w-0 flex-1 basis-36 items-center gap-3">
                     <Image
                       unoptimized
-                      src={cldImage(connection.profile_picture, 96)}
-                      alt={`${connection.first_name} ${connection.last_name}'s profile picture`}
-                      width={48}
-                      height={48}
-                      className="rounded-full object-cover"
+                      src={cldImage(person.profile_picture, 100)}
+                      alt=""
+                      width={44}
+                      height={44}
+                      className="h-11 w-11 shrink-0 rounded-full bg-main object-cover"
                     />
-                    <div>
-                      <p className="font-semibold">
-                        {connection.first_name} {connection.last_name}
-                      </p>
-                    </div>
+                    {person.connection_count === null ? (
+                      <span className="min-w-0 break-words font-bold">
+                        {name}
+                      </span>
+                    ) : (
+                      <Link
+                        href={"/profile/" + person.id}
+                        onClick={onClose}
+                        className="min-w-0 break-words font-bold hover:text-brand"
+                      >
+                        {name}
+                      </Link>
+                    )}
                   </div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+                  <select
+                    value={person.relationship || ""}
+                    disabled={saving}
+                    className="hb-input w-auto py-2 text-sm"
+                    aria-label={"Relationship to " + name}
+                    onChange={(e) => label(person, e.target.value)}
+                  >
+                    <option value="">Relationship</option>
+                    {labels.map((option) => (
+                      <option key={option}>{option}</option>
+                    ))}
+                  </select>
+                  {person.connection_count === null && (
+                    <ConnectionActions
+                      person={person}
+                      onChange={() => {
+                        retry();
+                        onChange();
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }

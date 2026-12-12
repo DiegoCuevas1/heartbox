@@ -1,11 +1,14 @@
+import io
 import json
 import re
 from unittest import mock
 
 from django.core import mail
 from django.core.cache import cache
-from django.test import Client, TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from PIL import Image
 
 from .models import Comment, Connection, Family, Notification, Post, UserProfile
 from .views import resolve_category
@@ -15,6 +18,12 @@ def make_user(email, first='Test', last='User', password='a-strong-password-123'
     return UserProfile.objects.create_user(
         email=email, first_name=first, last_name=last, birthdate='1990-01-01', pin='1234', password=password
     )
+
+
+def photo():
+    output = io.BytesIO()
+    Image.new('RGB', (32, 16)).save(output, 'PNG')
+    return SimpleUploadedFile('photo.png', output.getvalue(), content_type='image/png')
 
 
 class ThrottleResetMixin:
@@ -317,20 +326,20 @@ class FamilyManagementTests(ThrottleResetMixin, TestCase):
         self.family.refresh_from_db()
         self.assertEqual(self.family.creator, self.bob)
 
-    @mock.patch('api.views.cloudinary.uploader.upload')
+    @override_settings(USE_CLOUDINARY=True)
+    @mock.patch('api.media.cloudinary.uploader.upload')
     def test_upload_validation(self, upload):
-        from django.core.files.uploadedfile import SimpleUploadedFile
         self.client.force_login(self.alice)
-        bad = SimpleUploadedFile('x.txt', b'hello', content_type='text/plain')
+        bad = SimpleUploadedFile('x.png', b'hello', content_type='image/png')
         response = self.client.post(reverse('family'), {'family_name': 'Pics', 'family_picture': bad})
         self.assertEqual(response.status_code, 400)
         upload.assert_not_called()
 
-        upload.return_value = {'public_id': 'family_pictures/abc'}
-        good = SimpleUploadedFile('x.png', b'\x89PNG', content_type='image/png')
-        response = self.client.post(reverse('family'), {'family_name': 'Pics', 'family_picture': good})
+        response = self.client.post(reverse('family'), {'family_name': 'Pics', 'family_picture': photo()})
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(Family.objects.get(family_name='Pics').family_picture, 'family_pictures/abc')
+        self.assertEqual(upload.call_args.kwargs['type'], 'authenticated')
+        picture = Family.objects.get(family_name='Pics').family_picture
+        self.assertEqual(picture, '/api/media/cloud/' + upload.call_args.kwargs['public_id'] + '.webp')
 
 
 class ConnectionTests(ThrottleResetMixin, TestCase):
@@ -380,6 +389,7 @@ class NotificationManagerTestCase(TestCase):
         self.assertEqual(notification.notification_type, 'GROUP_INVITATION')
 
     def test_notification_list_and_count(self):
+        self.family.members.add(self.recipient)
         Notification.objects.create_group_join_notification(self.sender, self.recipient, self.family)
         self.client.force_login(self.recipient)
         response = self.client.get(reverse('notifications'))

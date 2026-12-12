@@ -1,8 +1,8 @@
 import json
 import logging
+from collections import defaultdict
 from uuid import UUID
 
-import cloudinary.uploader
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.password_validation import validate_password
@@ -17,12 +17,16 @@ from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.authentication import SessionAuthentication
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 
+from .media import discard_media, upload_media
 from .models import (
+    DEFAULT_FAMILY_PICTURE,
+    DEFAULT_PROFILE_PICTURE,
     RELIC_CATEGORIES,
     Category,
     Comment,
@@ -32,13 +36,22 @@ from .models import (
     Post,
     UserProfile,
 )
-from .serializers import CommentSerializer, FamilySerializer, UserProfileSerializer
+from .serializers import CommentSerializer, FamilySerializer, UserProfileSerializer, user_summary
 from .utils import is_name_valid
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 50
+
+
+class AuthSessionAuthentication(SessionAuthentication):
+    """DRF normally skips CSRF on anonymous requests, including sign-in."""
+    def authenticate(self, request):
+        result = super().authenticate(request)
+        if result is None:
+            self.enforce_csrf(request)
+        return result
 
 
 ############################################################
@@ -82,8 +95,9 @@ def request_data(request):
 
 def parse_int(value):
     try:
-        return int(value)
-    except (TypeError, ValueError):
+        number = int(value)
+        return number if 0 < number <= 2**63 - 1 else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -95,42 +109,6 @@ def get_member_family(user, family_id):
     return Family.objects.filter(id=family_id, members=user).first()
 
 
-def upload_media(file, media_type, folder):
-    """Validate and upload an image or video to Cloudinary. Returns the public_id.
-
-    Raises ValueError with a user-facing message if the file is rejected.
-    """
-    content_type = (getattr(file, 'content_type', '') or '').lower()
-    if media_type == 'IMAGE':
-        if not content_type.startswith('image/'):
-            raise ValueError('That file is not an image.')
-        if file.size > settings.MAX_IMAGE_UPLOAD_BYTES:
-            raise ValueError(f'Images must be under {settings.MAX_IMAGE_UPLOAD_BYTES // (1024 * 1024)}MB.')
-        options = {
-            'resource_type': 'image',
-            # Downscale on upload so we never store (or serve) full-size phone photos.
-            'transformation': [{'width': 2048, 'height': 2048, 'crop': 'limit', 'quality': 'auto'}],
-        }
-    elif media_type == 'VIDEO':
-        if not content_type.startswith('video/'):
-            raise ValueError('That file is not a video.')
-        if file.size > settings.MAX_VIDEO_UPLOAD_BYTES:
-            raise ValueError(f'Videos must be under {settings.MAX_VIDEO_UPLOAD_BYTES // (1024 * 1024)}MB.')
-        options = {'resource_type': 'video'}
-    else:
-        raise ValueError('Unsupported media type.')
-
-    try:
-        result = cloudinary.uploader.upload(file, folder=folder, **options)
-    except Exception:
-        logger.exception('Cloudinary upload failed')
-        raise ValueError('We could not upload that file. Please try again.')
-    public_id = result.get('public_id')
-    if not public_id:
-        raise ValueError('We could not upload that file. Please try again.')
-    return public_id
-
-
 def posts_for(user):
     """Base queryset for posts with everything serialize_post needs, in a fixed number of queries."""
     liked_by_user = Post.likes.through.objects.filter(post_id=OuterRef('pk'), userprofile_id=user.pk)
@@ -138,7 +116,13 @@ def posts_for(user):
         Post.objects.visible_to(user)
         .select_related('user', 'family')
         .prefetch_related('categories')
-        .annotate(likes_count=Count('likes', distinct=True), is_liked=Exists(liked_by_user))
+        .annotate(
+            likes_count=Count('likes', distinct=True),
+            comments_count=Count('comments', distinct=True),
+            is_liked=Exists(liked_by_user),
+            is_creator=Q(family__creator=user),
+            author_visible=Exists(UserProfile.objects.visible_to(user).filter(pk=OuterRef('user_id'))),
+        )
         .order_by('-datePosted', '-id')
     )
 
@@ -161,17 +145,14 @@ def serialize_post(post):
         'message': post.message,
         'datePosted': post.datePosted,
         'likes_count': post.likes_count,
+        'comments_count': post.comments_count,
         'is_liked': post.is_liked,
-        'user_details': {
-            'id': post.user.id,
-            'first_name': post.user.first_name,
-            'last_name': post.user.last_name,
-            'profile_picture': post.user.profile_picture,
-        },
+        'user_details': user_summary(post.user, post.author_visible),
         'family_details': {
             'id': post.family.id,
             'family_name': post.family.family_name,
             'family_description': post.family.family_description,
+            'is_creator': post.is_creator,
         },
         'media_type': post.media_type,
         'media_url': post.media_url,
@@ -191,22 +172,12 @@ def resolve_category(name):
     return None
 
 
-def can_view_profile(viewer, other):
-    if viewer == other:
-        return True
-    shares_family = Family.objects.filter(members=viewer).filter(members=other).exists()
-    if shares_family:
-        return True
-    return Connection.objects.filter(
-        Q(from_user=viewer, to_user=other) | Q(from_user=other, to_user=viewer)
-    ).exists()
-
-
 ############################################################
 # Auth
 ############################################################
 
 @api_view(['POST'])
+@authentication_classes([AuthSessionAuthentication])
 @permission_classes([AllowAny])
 @throttle_classes([AuthThrottle])
 def user_login(request):
@@ -222,6 +193,7 @@ def user_login(request):
 
 
 @api_view(['POST'])
+@authentication_classes([AuthSessionAuthentication])
 @permission_classes([AllowAny])
 @throttle_classes([AuthThrottle])
 def user_signup(request):
@@ -275,6 +247,7 @@ def user_signup(request):
             profile_picture=profile_picture,
         )
     except (ValidationError, IntegrityError):
+        discard_media(profile_picture)
         return Response("Could not create that account. Check your details and try again.",
                         status=status.HTTP_400_BAD_REQUEST)
     return Response("User signup was successful", status=status.HTTP_200_OK)
@@ -295,7 +268,11 @@ def user_logout(request):
 def check_login(request):
     """Reports the signed-in user. Also sets the CSRF cookie the frontend echoes back."""
     if not request.user.is_authenticated:
-        return Response('Not logged in', status=status.HTTP_200_OK)
+        providers = [
+            provider for provider, config in settings.SOCIALACCOUNT_PROVIDERS.items()
+            if config['APP']['client_id'] and config['APP']['secret']
+        ]
+        return Response({'providers': providers}, status=status.HTTP_200_OK)
     user = request.user
     ret_user = {
         "id": str(user.id),
@@ -307,6 +284,7 @@ def check_login(request):
 
 
 @api_view(['POST'])
+@authentication_classes([AuthSessionAuthentication])
 @permission_classes([AllowAny])
 @throttle_classes([PasswordResetThrottle])
 def forgot_password(request):
@@ -336,6 +314,7 @@ def forgot_password(request):
 
 
 @api_view(['POST'])
+@authentication_classes([AuthSessionAuthentication])
 @permission_classes([AllowAny])
 @throttle_classes([PasswordResetThrottle])
 def reset_password(request):
@@ -399,7 +378,8 @@ def family(request):
         creator=request.user,
         family_picture=family_picture,
     )
-    return Response(new_family.family_name + ' was created successfully.', status=201)
+    return Response(new_family.family_name + ' was created successfully.', status=201,
+                    headers={'X-Family-Id': new_family.pk})
 
 
 @api_view(['PATCH'])
@@ -419,13 +399,18 @@ def update_family(request, family_id):
         found.family_name = name
     if 'family_description' in data:
         found.family_description = (data.get('family_description') or '').strip()[:500]
+    previous_picture = found.family_picture
     family_pic = request.FILES.get('family_picture')
     if family_pic:
         try:
             found.family_picture = upload_media(family_pic, 'IMAGE', 'family_pictures')
         except ValueError as e:
             return Response(str(e), status=400)
+    elif str(data.get('remove_picture', '')).lower() in ('1', 'true'):
+        found.family_picture = DEFAULT_FAMILY_PICTURE
     found.save()
+    if previous_picture != found.family_picture:
+        discard_media(previous_picture)
 
     if str(data.get('regenerate_invite_code', '')).lower() in ('1', 'true'):
         found.regenerate_invite_code()
@@ -449,7 +434,10 @@ def remove_family_member(request, family_id):
         member = found.members.get(pk=user_id)
     except (UserProfile.DoesNotExist, ValidationError, ValueError):
         return Response('That person is not in this HeartBox.', status=404)
-    found.members.remove(member)
+    with transaction.atomic():
+        found.members.remove(member)
+        # Members know the old code and could otherwise immediately rejoin.
+        found.regenerate_invite_code()
     return Response(f'{member.first_name} was removed.', status=200)
 
 
@@ -461,44 +449,109 @@ def getMembersOfFamily(request):
     found = get_member_family(request.user, family_id)
     if not found:
         return Response('Family Does Not Exist', status=400)
-    members = found.members.exclude(pk=request.user.pk)
+    members = found.members.exclude(pk=request.user.pk).annotate(
+        profile_visible=Exists(UserProfile.objects.visible_to(request.user).filter(pk=OuterRef('pk')))
+    )
     return Response(UserProfileSerializer(members, many=True, context={'request': request}).data, status=200)
 
 
 @api_view(['POST'])
 @throttle_classes([InviteThrottle])
+@transaction.atomic
 def join_family(request):
     data = request_data(request)
     code = (data.get('inviteCode') or '').strip().upper()
-    found = Family.objects.filter(invite_code__iexact=code).first() if code else None
+    found = Family.objects.select_for_update().filter(invite_code__iexact=code).first() if code else None
     if not found:
         return Response('Invalid invite code.', status=400)
 
-    user = request.user
+    return _join(found, request.user)
+
+
+def _join(found, user):
     if found.is_member(user):
         return Response('Already in that Family', status=400)
     found.members.add(user)
+    found.family_notifications.filter(recipient=user, notification_type='GROUP_INVITATION').delete()
 
     Notification.objects.bulk_create([
         Notification(notification_type='GROUP_JOIN', sender=user, recipient=member, family_joined=found)
-        for member in found.members.exclude(pk=user.pk)
+        for member in found.members.filter(is_active=True, notify_family=True).exclude(pk=user.pk)
     ])
-    return Response('Successfully joined the family!', status=200)
+    return Response('Successfully joined the family!', status=200, headers={'X-Family-Id': found.pk})
+
+
+@api_view(['POST'])
+@throttle_classes([InviteThrottle])
+@transaction.atomic
+def invite_connections(request, family_id):
+    """Only the manager can send an invitation. Joining requires the recipient's consent."""
+    family = Family.objects.select_for_update().filter(pk=family_id, creator=request.user).first()
+    if not family or not family.is_member(request.user):
+        return Response("Only the HeartBox manager can invite connections.", status=403)
+    ids = request.data.get('userIds') if isinstance(request.data, dict) else None
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 50:
+        return Response("Choose between 1 and 50 connections.", status=400)
+    try:
+        selected = {UUID(str(pk)) for pk in ids}
+    except ValueError:
+        return Response("Invalid connection.", status=400)
+    accepted = Connection.objects.filter(
+        Q(from_user=request.user, to_user_id__in=selected) |
+        Q(to_user=request.user, from_user_id__in=selected),
+        status='ACCEPTED', from_user__is_active=True, to_user__is_active=True,
+    )
+    connections = {c.to_user_id if c.from_user_id == request.user.id else c.from_user_id: c for c in accepted}
+    if selected != connections.keys() or family.members.filter(pk__in=selected).exists():
+        return Response("Choose connections who haven’t joined this HeartBox yet.", status=400)
+    for recipient_id, connection in connections.items():
+        Notification.objects.get_or_create(
+            notification_type='GROUP_INVITATION', family_joined=family, recipient_id=recipient_id,
+            defaults={'sender': request.user, 'connection': connection},
+        )
+    return Response(status=204)
+
+
+@api_view(['POST'])
+@transaction.atomic
+def respond_to_invitation(request, invitation_id):
+    action = request.data.get('action')
+    if action not in ('accept', 'decline'):
+        return Response("Choose whether to join.", status=400)
+    invitations = Notification.objects.filter(
+        id=invitation_id, recipient=request.user, notification_type='GROUP_INVITATION',
+        connection__status='ACCEPTED', sender__is_active=True,
+    )
+    family_id = invitations.values_list('family_joined_id', flat=True).first()
+    family = Family.objects.select_for_update().filter(pk=family_id).first()
+    if not family or not invitations.filter(sender_id=family.creator_id).exists():
+        return Response("This invitation is no longer available.", status=404)
+    if action == 'decline':
+        invitations.delete()
+        return Response(status=204)
+    return _join(family, request.user)
 
 
 @api_view(['PATCH', 'POST'])
 def leave_family(request):
     data = request_data(request)
-    found = get_member_family(request.user, data.get('familyId'))
-    if not found:
-        return Response('You are not a member of this family.', status=400)
-
     with transaction.atomic():
+        found = Family.objects.select_for_update().filter(
+            pk=parse_int(data.get('familyId')), members=request.user
+        ).first()
+        if not found:
+            return Response('You are not a member of this family.', status=400)
+        # The join table's primary key records membership order, whereas
+        # date_joined records when a user first signed up for HeartBox.
+        next_owner = Family.members.through.objects.filter(
+            family=found, userprofile__is_active=True
+        ).exclude(userprofile=request.user).order_by('pk').first()
+        if not next_owner:
+            return Response('Invite another member before leaving this HeartBox.', status=400)
         found.members.remove(request.user)
         if found.creator_id == request.user.pk:
-            # Hand ownership to the longest-standing remaining member.
-            next_owner = found.members.order_by('date_joined').first()
-            found.creator = next_owner
+            found.family_notifications.filter(notification_type='GROUP_INVITATION').delete()
+            found.creator_id = next_owner.userprofile_id
             found.save(update_fields=['creator'])
     return Response('Successfully left the family.', status=200)
 
@@ -519,7 +572,8 @@ def like_post(request, post_id):
         if already_liked:
             return Response({'message': 'Post already liked'}, status=status.HTTP_400_BAD_REQUEST)
         post.likes.add(user)
-        if post.user_id != user.pk:
+        if (post.user_id != user.pk and post.user.notify_likes and
+                post.user.is_active and post.user.families.filter(id=post.family_id).exists()):
             Notification.objects.create_notif('LIKE', user, post.user, post_mentioned=post)
         return Response({'message': 'Post liked successfully'}, status=status.HTTP_200_OK)
 
@@ -537,11 +591,18 @@ def post(request, category=None):
     if request.method == 'GET':
         queryset = posts_for(request.user)
 
-        if category is not None:
+        category = category or request.GET.get('category')
+        if category:
             category_obj = resolve_category(category)
             if not category_obj:
                 return Response([], status=200)
-            return Response([serialize_post(p) for p in paginate(request, queryset.filter(categories=category_obj))])
+            queryset = queryset.filter(categories=category_obj)
+
+        scope = request.GET.get('scope')
+        if scope == 'sent':
+            queryset = queryset.filter(user=request.user)
+        elif scope == 'received':
+            queryset = queryset.exclude(user=request.user)
 
         post_id = request.GET.get('postId')
         if post_id:
@@ -614,6 +675,7 @@ def post_detail(request, post_id):
         if not (is_author or found.family.creator_id == request.user.pk):
             return Response("You can't delete this relic.", status=403)
         found.delete()
+        discard_media(found.media_url)
         return Response("Relic deleted.", status=200)
 
     if not is_author:
@@ -646,6 +708,34 @@ def categories(request):
 # Users & search
 ############################################################
 
+@api_view(['PATCH'])
+def update_profile(request):
+    """Only editable public fields of the current account are accepted."""
+    user = request.user
+    data = request.data
+    first_name = (data.get('first_name', user.first_name) or '').strip()
+    last_name = (data.get('last_name', user.last_name) or '').strip()
+    if not is_name_valid(first_name) or not is_name_valid(last_name):
+        return Response('First and last names must each be 1–20 characters.', status=400)
+
+    previous_picture = user.profile_picture
+    picture = request.FILES.get('profile_picture')
+    if picture:
+        try:
+            user.profile_picture = upload_media(picture, 'IMAGE', 'profile_pictures')
+        except ValueError as e:
+            return Response(str(e), status=400)
+    elif str(data.get('remove_picture', '')).lower() in ('1', 'true'):
+        user.profile_picture = DEFAULT_PROFILE_PICTURE
+
+    user.first_name = first_name
+    user.last_name = last_name
+    user.save(update_fields=['first_name', 'last_name', 'profile_picture'])
+    if previous_picture != user.profile_picture:
+        discard_media(previous_picture)
+    return Response(UserProfileSerializer(user, context={'request': request}).data)
+
+
 @api_view(['GET'])
 def get_user_details(request):
     user_id = request.GET.get('userId')
@@ -656,15 +746,15 @@ def get_user_details(request):
     except ValueError:
         return Response({"error": "Invalid userId format"}, status=400)
 
-    user = UserProfile.objects.filter(id=user_id).first()
-    if not user or not can_view_profile(request.user, user):
+    user = UserProfile.objects.visible_to(request.user).filter(id=user_id).first()
+    if not user:
         return Response({"error": "User not found"}, status=404)
     return Response(UserProfileSerializer(user, context={'request': request}).data, status=200)
 
 
 @api_view(['GET'])
 def search(request):
-    """Search people you share a HeartBox or connection with, your HeartBoxes, and relics you can see."""
+    """Search permitted profiles, your HeartBoxes, and relics you can see."""
     q = (request.GET.get('q') or '').strip()
     if len(q) < 2:
         return Response({'people': [], 'families': [], 'relics': []})
@@ -674,13 +764,10 @@ def search(request):
     if ' ' in q:
         first, _, last = q.partition(' ')
         name_match |= Q(first_name__icontains=first, last_name__icontains=last.strip())
-    connected_ids = Connection.objects.filter(Q(from_user=me) | Q(to_user=me)).values_list('from_user', 'to_user')
-    related_ids = {uid for pair in connected_ids for uid in pair}
     people = (
-        UserProfile.objects.filter(name_match)
-        .filter(Q(families__members=me) | Q(id__in=related_ids))
+        UserProfile.objects.visible_to(me).filter(name_match)
         .exclude(pk=me.pk)
-        .distinct()[:10]
+        .order_by('first_name', 'last_name', 'pk')[:10]
     )
     families = me.families.filter(family_name__icontains=q)[:10]
     relics = posts_for(me).filter(Q(title__icontains=q) | Q(message__icontains=q))[:20]
@@ -707,18 +794,14 @@ def serialize_notification(notification):
         family_details = {
             'id': notification.family_joined.id,
             'family_name': notification.family_joined.family_name,
-            'family_picture': notification.family_joined.family_picture,
         }
+        if notification.notification_type != 'GROUP_INVITATION':
+            family_details['family_picture'] = notification.family_joined.family_picture
     return {
         'id': notification.id,
         'notification_type': notification.notification_type,
         'timestamp': notification.timestamp,
-        'sender_details': {
-            'id': notification.sender.id,
-            'first_name': notification.sender.first_name,
-            'last_name': notification.sender.last_name,
-            'profile_picture': notification.sender.profile_picture,
-        },
+        'sender_details': user_summary(notification.sender, notification.sender_visible),
         'family_details': family_details,
         'connection_id': str(notification.connection_id) if notification.connection_id else None,
         'comment_message': notification.comment.message if notification.comment_id else None,
@@ -730,9 +813,12 @@ def serialize_notification(notification):
 @api_view(['GET'])
 def notification(request):
     queryset = (
-        Notification.objects.filter(recipient=request.user)
+        Notification.objects.visible_to(request.user)
+        .annotate(sender_visible=Exists(
+            UserProfile.objects.visible_to(request.user).filter(pk=OuterRef('sender_id'))
+        ))
         .select_related('sender', 'family_joined', 'comment')
-        .order_by('-timestamp')
+        .order_by('-id')
     )
 
     notification_id = request.GET.get('notificationId')
@@ -744,19 +830,22 @@ def notification(request):
 
     if request.GET.get('unread_only', 'false').lower() == 'true':
         queryset = queryset.filter(read=False)
+    before = parse_int(request.GET.get('before'))
+    if before:
+        queryset = queryset.filter(id__lt=before)
     limit = min(parse_int(request.GET.get('limit')) or MAX_PAGE_SIZE, 100)
     return Response([serialize_notification(n) for n in queryset[:limit]], status=status.HTTP_200_OK)
 
 
 @api_view(['GET'])
 def notification_count(request):
-    count = Notification.objects.filter(recipient=request.user, read=False).count()
+    count = Notification.objects.visible_to(request.user).filter(read=False).count()
     return Response({'count': count}, status=status.HTTP_200_OK)
 
 
 @api_view(['POST'])
 def mark_notification_read(request, notification_id):
-    updated = Notification.objects.filter(id=notification_id, recipient=request.user).update(read=True)
+    updated = Notification.objects.visible_to(request.user).filter(id=notification_id).update(read=True)
     if not updated:
         return Response({"error": "Notification not found"}, status=status.HTTP_404_NOT_FOUND)
     return Response(status=status.HTTP_200_OK)
@@ -764,7 +853,7 @@ def mark_notification_read(request, notification_id):
 
 @api_view(['POST'])
 def mark_all_notifications_read(request):
-    Notification.objects.filter(recipient=request.user, read=False).update(read=True)
+    Notification.objects.visible_to(request.user).filter(read=False).update(read=True)
     return Response({"message": "All notifications marked as read"}, status=status.HTTP_200_OK)
 
 
@@ -772,12 +861,25 @@ def mark_all_notifications_read(request):
 # Connections
 ############################################################
 
-@api_view(['GET'])
+@api_view(['GET', 'PATCH'])
 def connections(request):
     user = request.user
     accepted = Connection.objects.filter(Q(from_user=user) | Q(to_user=user), status='ACCEPTED')
+    if request.method == 'PATCH':
+        label = request.data.get('relationship')
+        if not isinstance(label, str) or len(label.strip()) > 40:
+            return Response("Choose a relationship up to 40 characters.", status=400)
+        connection = accepted.filter(pk=parse_int(request.data.get('connectionId'))).first()
+        if not connection:
+            return Response("Connection not found.", status=404)
+        field = 'from_label' if connection.from_user_id == user.pk else 'to_label'
+        setattr(connection, field, label.strip())
+        connection.save(update_fields=[field])
+        return Response({'relationship': label.strip()})
     other_ids = {c.to_user_id if c.from_user_id == user.pk else c.from_user_id for c in accepted}
-    connected_users = UserProfile.objects.filter(id__in=other_ids)
+    connected_users = UserProfile.objects.filter(is_active=True, id__in=other_ids).annotate(
+        profile_visible=Exists(UserProfile.objects.visible_to(request.user).filter(pk=OuterRef('pk')))
+    ).order_by('first_name', 'last_name')
     serializer = UserProfileSerializer(connected_users, many=True, context={'request': request})
     return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -788,14 +890,11 @@ def send_connection_request(request):
     if not to_user_id:
         return Response({"error": "userId is required"}, status=status.HTTP_400_BAD_REQUEST)
     try:
-        to_user = UserProfile.objects.get(id=to_user_id)
+        to_user = UserProfile.objects.visible_to(request.user).get(id=to_user_id)
     except (UserProfile.DoesNotExist, ValidationError, ValueError):
         return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
     if to_user == request.user:
         return Response({"message": "You can't connect with yourself."}, status=status.HTTP_400_BAD_REQUEST)
-    if not can_view_profile(request.user, to_user):
-        return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
-
     reverse = Connection.objects.filter(from_user=to_user, to_user=request.user).first()
     if reverse and reverse.status in ('PENDING', 'ACCEPTED'):
         message = ("You are already connected." if reverse.status == 'ACCEPTED'
@@ -823,7 +922,6 @@ def respond_to_connection_request(request):
     data = request.data
     connection_id = data.get('connectionId')
     action = data.get('action')
-    notification_id = data.get('notificationId')
 
     if not connection_id or not action:
         return Response({"error": "connectionId and action are required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -843,8 +941,6 @@ def respond_to_connection_request(request):
     Notification.objects.filter(
         recipient=request.user, notification_type='CONNECTION_REQUEST', connection=connection
     ).delete()
-    if notification_id:
-        Notification.objects.filter(id=parse_int(notification_id), recipient=request.user).delete()
 
     if action == 'accept':
         connection.accept()
@@ -911,12 +1007,15 @@ def comments(request):
         found = Post.objects.visible_to(request.user).filter(id=post_id).first()
         if not found:
             return Response("Post not found", status=404)
-        top_level = (
-            found.comments.filter(parent=None)
-            .select_related('user')
-            .prefetch_related('replies__user', 'replies__parent__user')
-        )
-        return Response(CommentSerializer(top_level, many=True).data, status=200)
+        # Build the tree once, without a separate query for each reply.
+        replies = defaultdict(list)
+        for item in found.comments.select_related('user', 'parent__user').order_by('id'):
+            replies[item.parent_id].append(item)
+        visible_authors = UserProfile.objects.visible_to(request.user).filter(
+            pk__in=found.comments.values('user_id')
+        ).values_list('pk', flat=True)
+        context = {'replies': replies, 'visible_authors': set(visible_authors)}
+        return Response(CommentSerializer(reversed(replies[None]), many=True, context=context).data)
 
     if request.method == 'DELETE':
         comment_id = parse_int(request.GET.get('commentId') or request.data.get('commentId'))
@@ -948,18 +1047,27 @@ def comments(request):
         parent_comment = Comment.objects.filter(id=parse_int(parent_id), post=found).select_related('user').first()
         if not parent_comment:
             return Response("Parent comment not found", status=404)
+        ancestor = parent_comment
+        for _ in range(8):
+            if not ancestor.parent_id:
+                break
+            ancestor = ancestor.parent
+        else:
+            return Response("This thread is full. Start a new comment instead.", status=400)
 
     comment = Comment.objects.create_comment(message=message, user=request.user, post=found, parent=parent_comment)
 
     # Notify the person being replied to, and the relic's author, once each (never yourself).
-    recipients = []
+    recipients = {found.user_id}
     if parent_comment:
-        recipients.append(parent_comment.user)
-    recipients.append(found.user)
-    notified = set()
-    for recipient in recipients:
-        if recipient.pk != request.user.pk and recipient.pk not in notified:
-            notified.add(recipient.pk)
-            Notification.objects.create_notif('COMMENT', request.user, recipient, post_mentioned=found, comment=comment)
+        recipients.add(parent_comment.user_id)
+    recipients.discard(request.user.pk)
+    for recipient in UserProfile.objects.filter(
+        pk__in=recipients, families=found.family_id, is_active=True, notify_comments=True
+    ):
+        Notification.objects.create_notif('COMMENT', request.user, recipient, post_mentioned=found, comment=comment)
 
-    return Response(CommentSerializer(comment).data, status=201)
+    authors = {request.user.pk}
+    if parent_comment and UserProfile.objects.visible_to(request.user).filter(pk=parent_comment.user_id).exists():
+        authors.add(parent_comment.user_id)
+    return Response(CommentSerializer(comment, context={'visible_authors': authors}).data, status=201)

@@ -1,8 +1,9 @@
-from django.urls import path
+from django.urls import path, re_path
 
-from . import views
+from . import media, preferences, views
 
 urlpatterns = [
+    re_path(r'^media/' + media.MEDIA_PATH + r'$', media.private_media, name="private_media"),
     # Auth
     path("user/sign-in", views.user_login, name="user_login"),
     path("user/sign-up", views.user_signup, name="user_signup"),
@@ -10,9 +11,14 @@ urlpatterns = [
     path("user/check-login", views.check_login, name="check_login"),
     path("user/forgot-password", views.forgot_password, name="forgot_password"),
     path("user/reset-password", views.reset_password, name="reset_password"),
+    path("user/settings", preferences.preferences, name="preferences"),
+    path("user/change-password", preferences.change_password, name="change_password"),
+    path("user/deactivate", preferences.deactivate_account, name="deactivate_account"),
     # Families (HeartBoxes)
     path("user/families", views.family, name="family"),
     path("user/families/join-family", views.join_family, name="join_family"),
+    path("user/families/<int:family_id>/invite", views.invite_connections, name="invite_connections"),
+    path("user/invitations/<int:invitation_id>", views.respond_to_invitation, name="respond_to_invitation"),
     path("user/families/leave-family", views.leave_family, name="leave_family"),
     path("user/families/members", views.getMembersOfFamily, name="family_members"),
     path("user/families/<int:family_id>/settings", views.update_family, name="update_family"),
@@ -30,6 +36,7 @@ urlpatterns = [
     path("user/notification/<int:notification_id>/read", views.mark_notification_read, name="mark_notification_read"),
     path("user/notification/mark-all-read", views.mark_all_notifications_read, name="mark_all_notifications_read"),
     # People
+    path("user/profile", views.update_profile, name="update_profile"),
     path("user/users", views.get_user_details, name="user_details_by_id"),
     path("user/search", views.search, name="search"),
     path("user/connections", views.connections, name="connections"),

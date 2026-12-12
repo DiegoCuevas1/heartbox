@@ -1,145 +1,161 @@
 "use client";
+
+import Form from "next/form";
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
-import { Post } from "@/app/types/post";
-import TimelinePostCard from "@/app/timeline/timelineCard";
-import { apiFetch } from "@/utils/api";
+import { Suspense } from "react";
+import { FiChevronRight, FiSearch } from "react-icons/fi";
+import type { Post } from "@/app/types/post";
+import type { Family, User } from "@/app/types";
+import PostCard from "@/components/postCard";
+import { useApiData } from "@/hooks/useApiData";
 import { cldImage } from "@/utils/media";
 
 type SearchResults = {
-  people: {
-    id: string;
-    first_name: string;
-    last_name: string;
-    profile_picture: string;
-  }[];
-  families: { id: number; family_name: string; family_picture: string }[];
+  people: Pick<User, "id" | "first_name" | "last_name" | "profile_picture">[];
+  families: Pick<Family, "id" | "family_name" | "family_picture">[];
   relics: Post[];
 };
 
-function Results() {
-  const q = useSearchParams().get("q")?.trim() ?? "";
-  const [results, setResults] = useState<SearchResults | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-
-  useEffect(() => {
-    if (q.length < 2) {
-      setResults(null);
-      return;
-    }
-    let cancelled = false;
-    setIsLoading(true);
-    apiFetch(`/api/user/search?q=${encodeURIComponent(q)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled) setResults(data);
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [q]);
-
-  if (q.length < 2) {
+function Results({ query }: { query: string }) {
+  const { data, error, retry } = useApiData<SearchResults>(
+    `/api/user/search?q=${encodeURIComponent(query)}`,
+  );
+  if (error) {
     return (
-      <p className="text-center text-gray-600">
-        Type at least 2 letters to search.
-      </p>
+      <div className="hb-card space-y-3 p-6 text-center" role="alert">
+        <p>Couldn’t search your HeartBoxes.</p>
+        <button className="hb-secondary" onClick={retry}>
+          Try again
+        </button>
+      </div>
     );
   }
-  if (isLoading || !results) {
-    return <p className="text-center text-gray-600">Searching...</p>;
-  }
-
-  const empty =
-    results.people.length + results.families.length + results.relics.length ===
-    0;
-  if (empty) {
+  if (!data)
     return (
-      <p className="text-center text-gray-600">
-        Nothing matched &ldquo;{q}&rdquo;.
+      <p role="status" className="text-muted">
+        Searching…
       </p>
     );
+
+  const { people, families, relics } = data;
+  if (!people.length && !families.length && !relics.length) {
+    return (
+      <div className="hb-card space-y-2 p-8 text-center" role="status">
+        <h2 className="text-xl">No matches for “{query}”</h2>
+        <p className="text-muted">
+          Try a first name, a HeartBox name or a word from a relic.
+        </p>
+      </div>
+    );
   }
+  const groups = [
+    {
+      title: "HeartBoxes",
+      items: families.map((family) => ({
+        url: `/families/${family.id}`,
+        name: family.family_name,
+        picture: family.family_picture,
+      })),
+    },
+    {
+      title: "People",
+      items: people.map((person) => ({
+        url: `/profile/${person.id}`,
+        name: `${person.first_name} ${person.last_name}`,
+        picture: person.profile_picture,
+      })),
+    },
+  ];
 
   return (
-    <div className="flex flex-col gap-8">
-      {results.people.length > 0 && (
-        <section>
-          <h3 className="text-xl font-bold mb-2">People</h3>
-          <ul className="flex flex-col gap-2">
-            {results.people.map((person) => (
-              <li key={person.id}>
-                <Link
-                  href={`/profile/${person.id}`}
-                  className="flex items-center gap-2 hover:underline"
-                >
-                  <Image
-                    unoptimized
-                    src={cldImage(person.profile_picture, 72)}
-                    alt=""
-                    width={36}
-                    height={36}
-                    className="rounded-full object-cover"
-                  />
-                  {person.first_name} {person.last_name}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+    <>
+      {groups.map(
+        ({ title, items }) =>
+          items.length > 0 && (
+            <section key={title}>
+              <h2 className="mb-3 text-xl">{title}</h2>
+              <ul className="hb-card divide-y divide-[var(--line)] px-4">
+                {items.map(({ url, name, picture }) => (
+                  <li key={url}>
+                    <Link
+                      href={url}
+                      className="flex items-center gap-3 py-3 font-bold hover:text-brand"
+                    >
+                      <Image
+                        unoptimized
+                        src={cldImage(picture, 88)}
+                        width={44}
+                        height={44}
+                        alt=""
+                        className="h-11 w-11 shrink-0 rounded-full object-cover"
+                      />
+                      <span className="min-w-0 break-words">{name}</span>
+                      <FiChevronRight
+                        aria-hidden
+                        className="ml-auto shrink-0"
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ),
       )}
-      {results.families.length > 0 && (
+      {relics.length > 0 && (
         <section>
-          <h3 className="text-xl font-bold mb-2">HeartBoxes</h3>
-          <ul className="flex flex-col gap-2">
-            {results.families.map((family) => (
-              <li key={family.id}>
-                <Link
-                  href={`/families/${family.id}`}
-                  className="flex items-center gap-2 hover:underline"
-                >
-                  <Image
-                    unoptimized
-                    src={cldImage(family.family_picture, 72)}
-                    alt=""
-                    width={36}
-                    height={36}
-                    className="rounded-lg object-cover"
-                  />
-                  {family.family_name}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {results.relics.length > 0 && (
-        <section>
-          <h3 className="text-xl font-bold mb-2">Relics</h3>
-          <div className="flex flex-col gap-2">
-            {results.relics.map((post) => (
-              <TimelinePostCard key={post.id} post={post} />
+          <h2 className="mb-3 text-xl">Relics</h2>
+          <div className="space-y-5">
+            {relics.map((post) => (
+              <PostCard key={post.id} post={post} />
             ))}
           </div>
         </section>
       )}
-    </div>
+    </>
+  );
+}
+
+function Search() {
+  const query = useSearchParams().get("q")?.trim() ?? "";
+  return (
+    <>
+      <Form role="search" action="/search" className="flex gap-2">
+        <input
+          key={query}
+          type="search"
+          name="q"
+          required
+          minLength={2}
+          defaultValue={query}
+          className="hb-input flex-1"
+          aria-label="Search HeartBox"
+          placeholder="Relics, HeartBoxes and people"
+        />
+        <button className="hb-button" aria-label="Search">
+          <FiSearch size={18} aria-hidden />
+          <span className="hidden sm:inline">Search</span>
+        </button>
+      </Form>
+      {query.length < 2 ? (
+        <p className="text-muted">
+          Enter at least two characters to search your HeartBoxes and
+          connections.
+        </p>
+      ) : (
+        <Results key={query} query={query} />
+      )}
+    </>
   );
 }
 
 export default function SearchPage() {
   return (
-    <div className="flex flex-col gap-4 w-full max-w-2xl mx-auto px-6 py-4 text-black">
-      <h2 className="text-3xl font-loves font-bold border-b-4 border-links self-start">
-        Search
-      </h2>
-      <Suspense>
-        <Results />
+    <div className="space-y-5">
+      <h1 className="hb-title">Search</h1>
+      <Suspense fallback={<p role="status">Loading…</p>}>
+        <Search />
       </Suspense>
     </div>
   );

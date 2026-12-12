@@ -1,6 +1,6 @@
 # Production stack for a single small server (e.g. a $5-10/month VPS).
 #
-#   cp .env.example .env   # fill in DOMAIN, SECRET_KEY, POSTGRES_PASSWORD, Cloudinary, email
+#   cp .env.example .env   # fill in DOMAIN, SECRET_KEY, POSTGRES_PASSWORD and email
 #   docker compose up -d --build
 #
 # Caddy gets HTTPS certificates automatically and routes /api, /accounts,
@@ -37,6 +37,8 @@ services:
   backend:
     build: ./backend/heartbox
     restart: unless-stopped
+    volumes:
+      - heartbox_media:/app/media
     env_file: .env
     environment:
       DJANGO_ENV: production
@@ -69,6 +71,7 @@ services:
       retries: 10
 
 volumes:
+  heartbox_media:
   postgres_data:
   caddy_data:
   caddy_config:

@@ -5,10 +5,12 @@
 // so session and CSRF cookies are first-party and no CORS is needed.
 // In production a reverse proxy (see Caddyfile) usually routes these paths
 // directly to Django and these rewrites are never hit.
-const BACKEND_URL = (process.env.BACKEND_URL || "http://localhost:8000").replace(/\/$/, "");
+const BACKEND_URL = (process.env.BACKEND_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
 const nextConfig = {
-  reactStrictMode: false,
+  devIndicators: false,
+  // Allow Django's 50 MB video limit plus multipart form overhead.
+  experimental: { proxyClientMaxBodySize: "52mb" },
   output: "standalone",
   // Django URLs rely on exact trailing slashes (e.g. /accounts/google/login/).
   skipTrailingSlashRedirect: true,

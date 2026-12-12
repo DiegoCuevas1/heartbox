@@ -1,15 +1,13 @@
-import FormComponent from "./form";
 import { Suspense } from "react";
+import CreateRelic from "./form";
 
-export default function Page() {
+export default function CreatePostPage() {
   return (
-    <div className="flex-col flex h-screen">
-      <h2 className="mx-auto text-3xl font-bold border-b-4 border-links">
-        Add a Relic
-      </h2>
-      <Suspense fallback={<div>Loading...</div>}>
-        <FormComponent />
+    <>
+      <h1 className="hb-title mb-5">Add a relic</h1>
+      <Suspense fallback={<p role="status">Loading…</p>}>
+        <CreateRelic />
       </Suspense>
-    </div>
+    </>
   );
 }

@@ -5,11 +5,11 @@ type User = {
   first_name: string;
   last_name: string;
   profile_picture: string;
-  // Add other user details here if needed
+  relationship?: string;
   families: Family[];
   connectionStatus?: string;
   isIncomingRequest?: boolean;
   connectionId?: string;
-  connection_count?: number;
+  connection_count?: number | null;
 };
 export type { User };
