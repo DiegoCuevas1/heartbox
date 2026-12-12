@@ -43,8 +43,8 @@ class SharingTests(ThrottleResetMixin, TestCase):
     def assert_photo_available(self, url):
         # A HEAD request never consumes FileResponse's streaming iterator.
         response = self.client.head(url)
-        self.addCleanup(response.close)
         self.assertEqual(response.status_code, 200)
+        b''.join(response.streaming_content)
 
     def test_photo_membership_revocation_and_deletion(self):
         post = self.upload(photo())
