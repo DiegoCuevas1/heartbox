@@ -28,12 +28,6 @@ function Gallery({ path, filtered }: { path: string; filtered: boolean }) {
         </button>
       </div>
     );
-  if (!posts)
-    return (
-      <p role="status" className="text-muted">
-        Loading your collection…
-      </p>
-    );
   if (!posts.length)
     return (
       <div className="hb-card px-6 py-12 text-center">

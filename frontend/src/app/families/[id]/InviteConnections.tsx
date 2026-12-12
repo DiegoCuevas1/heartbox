@@ -32,9 +32,11 @@ function Picker({ family, close }: { family: Family; close: () => void }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const available = data?.filter(
-    (person) => !family.members.some((m) => m.id === person.id),
-  );
+  const available = error
+    ? []
+    : data.filter(
+        (person) => !family.members.some((m) => m.id === person.id),
+      );
   async function invite() {
     setBusy(true);
     try {
@@ -63,8 +65,6 @@ function Picker({ family, close }: { family: Family; close: () => void }) {
         <button className="hb-secondary" onClick={retry}>
           Retry loading connections
         </button>
-      ) : !available ? (
-        <p role="status">Loading connections…</p>
       ) : !available.length ? (
         <p className="text-muted">
           No other connections to invite yet. You can also share the invite code

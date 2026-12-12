@@ -9,6 +9,7 @@ import { FiChevronRight, FiSearch } from "react-icons/fi";
 import type { Post } from "@/app/types/post";
 import type { Family, User } from "@/app/types";
 import PostCard from "@/components/postCard";
+import PageSkeleton from "@/components/PageSkeleton";
 import { useApiData } from "@/hooks/useApiData";
 import { cldImage } from "@/utils/media";
 
@@ -32,13 +33,6 @@ function Results({ query }: { query: string }) {
       </div>
     );
   }
-  if (!data)
-    return (
-      <p role="status" className="text-muted">
-        Searching…
-      </p>
-    );
-
   const { people, families, relics } = data;
   if (!people.length && !families.length && !relics.length) {
     return (
@@ -154,7 +148,7 @@ export default function SearchPage() {
   return (
     <div className="space-y-5">
       <h1 className="hb-title">Search</h1>
-      <Suspense fallback={<p role="status">Loading…</p>}>
+      <Suspense fallback={<PageSkeleton />}>
         <Search />
       </Suspense>
     </div>

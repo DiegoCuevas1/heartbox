@@ -264,8 +264,6 @@ export default function CommentSection({
             Try again
           </button>
         </div>
-      ) : !comments ? (
-        <p role="status">Loading comments…</p>
       ) : (
         <>
           <Composer busy={busy} onSubmit={addComment} />

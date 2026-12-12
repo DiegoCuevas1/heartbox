@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { FiArrowLeft, FiCopy } from "react-icons/fi";
 import toast from "react-hot-toast";
+import PageSkeleton from "@/components/PageSkeleton";
 import { useFamilies } from "@/context/FamilyContext";
 import type { Family } from "@/app/types";
 
@@ -19,12 +20,7 @@ export default function FamilyView({
   useEffect(() => {
     void refreshFamilies();
   }, [id, refreshFamilies]);
-  if (loading)
-    return (
-      <p role="status" className="text-muted">
-        Loading HeartBox…
-      </p>
-    );
+  if (loading) return <PageSkeleton />;
   const family = families.find((item) => String(item.id) === id);
   if (!family || error)
     return (

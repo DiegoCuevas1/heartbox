@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FiChevronDown, FiImage, FiPlus } from "react-icons/fi";
+import { CardSkeleton } from "@/components/PageSkeleton";
 import { useFamilies } from "@/context/FamilyContext";
 import { RELIC_CATEGORIES, categoryHref } from "@/utils/categories";
 import PostFeed from "./PostFeed";
 
 function EmptyTimeline({ category }: { category?: string }) {
   const { families, loading, error, refreshFamilies } = useFamilies();
-  if (loading) return <p role="status">Loading HeartBoxes…</p>;
+  if (loading) return <CardSkeleton />;
   if (error) {
     return (
       <div className="hb-card space-y-3 p-6 text-center" role="alert">

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { FiPlus, FiUsers } from "react-icons/fi";
+import { CardSkeleton } from "@/components/PageSkeleton";
 import { useFamilies } from "@/context/FamilyContext";
 import Card from "./card";
 
@@ -25,9 +26,10 @@ export default function Families() {
         {families.length > 0 && actions}
       </div>
       {loading ? (
-        <p role="status" className="text-muted">
-          Loading HeartBoxes…
-        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <CardSkeleton />
+          <CardSkeleton />
+        </div>
       ) : error ? (
         <div role="alert" className="hb-card space-y-3 p-6">
           <p>{error}</p>

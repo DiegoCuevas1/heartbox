@@ -44,12 +44,14 @@ export default function ConnectionsModal({
   );
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
-  const results = data?.filter((person) =>
-    [person.first_name, person.last_name, person.relationship]
-      .join(" ")
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
+  const results = error
+    ? []
+    : data.filter((person) =>
+        [person.first_name, person.last_name, person.relationship]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+      );
 
   async function label(person: User, relationship: string) {
     setSaving(true);
@@ -63,12 +65,10 @@ export default function ConnectionsModal({
         }),
       });
       if (!response.ok) return toast.error(await apiError(response));
-      setData(
-        (previous) =>
-          previous &&
-          previous.map((user) =>
-            user.id === person.id ? { ...user, relationship } : user,
-          ),
+      setData((previous) =>
+        previous.map((user) =>
+          user.id === person.id ? { ...user, relationship } : user,
+        ),
       );
       toast.success("Relationship saved");
     } catch {
@@ -87,8 +87,6 @@ export default function ConnectionsModal({
             Try again
           </button>
         </div>
-      ) : !data ? (
-        <p role="status">Loading connections…</p>
       ) : !data.length ? (
         <p className="text-muted">
           Visit a family member’s profile to send your first connection request.
@@ -106,13 +104,13 @@ export default function ConnectionsModal({
           <p className="my-3 text-sm text-muted">
             Only you can see the relationships you choose.
           </p>
-          {!results?.length && (
+          {!results.length && (
             <p role="status" className="text-muted">
               No matching connections.
             </p>
           )}
           <div className="divide-y divide-[var(--line)]">
-            {results?.map((person) => {
+            {results.map((person) => {
               const name = person.first_name + " " + person.last_name;
               return (
                 <div
