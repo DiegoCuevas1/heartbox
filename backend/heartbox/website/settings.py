@@ -239,7 +239,10 @@ EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", default=True)
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "HeartBox <no-reply@heartbox.app>")
 
-# Social auth (django-allauth)
+# Social auth (django-allauth). Registration is invite-only, so allauth's own
+# signup page and social auto-signup are closed; only existing accounts may sign in.
+ACCOUNT_ADAPTER = "api.adapters.InviteOnlyAccountAdapter"
+SOCIALACCOUNT_ADAPTER = "api.adapters.InviteOnlySocialAccountAdapter"
 ACCOUNT_EMAIL_REQUIRED = True
 ACCOUNT_UNIQUE_EMAIL = True
 ACCOUNT_USERNAME_REQUIRED = False
@@ -247,7 +250,7 @@ ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_AUTHENTICATION_METHOD = "email"
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 SOCIALACCOUNT_EMAIL_VERIFICATION = "none"
-SOCIALACCOUNT_AUTO_SIGNUP = True
+SOCIALACCOUNT_AUTO_SIGNUP = False
 
 LOGIN_REDIRECT_URL = f"{FRONTEND_URL}/timeline"
 LOGOUT_REDIRECT_URL = f"{FRONTEND_URL}/home"

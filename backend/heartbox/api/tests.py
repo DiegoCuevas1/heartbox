@@ -6,7 +6,7 @@ from unittest import mock
 from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
@@ -35,13 +35,19 @@ class ThrottleResetMixin:
 #################### Auth ####################
 
 class UserAuthenticationTests(ThrottleResetMixin, TestCase):
-    def signup(self, **overrides):
+    def make_box(self):
+        return Family.objects.create(
+            family_name='Test HeartBox', invite_code=Family.objects.generate_invite_code()
+        )
+
+    def signup(self, *, family=None, **overrides):
         payload = {
             'firstName': 'Jerry',
             'lastName': 'Jones',
             'email': 'jerry@example.com',
             'password': 'signuptestpassword1',
             'pin': '0000',
+            'inviteCode': (family or self.make_box()).invite_code,
         }
         payload.update(overrides)
         return self.client.post(reverse('user_signup'), json.dumps(payload), content_type='application/json')
@@ -64,6 +70,41 @@ class UserAuthenticationTests(ThrottleResetMixin, TestCase):
         self.signup()
         response = self.signup(firstName='Bob', email='JERRY@example.com')
         self.assertEqual(response.status_code, 409, msg=response.content.decode())
+
+    def test_signup_requires_invite_code(self):
+        response = self.signup(inviteCode='')
+        self.assertEqual(response.status_code, 400, msg=response.content.decode())
+        self.assertFalse(UserProfile.objects.filter(email='jerry@example.com').exists())
+
+    def test_signup_rejects_unknown_invite_code(self):
+        response = self.signup(inviteCode='ZZZZZZZZ')
+        self.assertEqual(response.status_code, 400, msg=response.content.decode())
+        self.assertFalse(UserProfile.objects.filter(email='jerry@example.com').exists())
+
+    def test_signup_with_valid_code_creates_member(self):
+        family = self.make_box()
+        response = self.signup(family=family)
+        self.assertEqual(response.status_code, 200, msg=response.content.decode())
+        user = UserProfile.objects.get(email='jerry@example.com')
+        self.assertTrue(family.is_member(user))
+        self.assertEqual(int(response['X-Family-Id']), family.pk)
+
+    def test_signup_invite_code_is_case_insensitive(self):
+        family = self.make_box()
+        response = self.signup(family=family, inviteCode=family.invite_code.lower())
+        self.assertEqual(response.status_code, 200, msg=response.content.decode())
+        self.assertTrue(family.is_member(UserProfile.objects.get(email='jerry@example.com')))
+
+    def test_signup_still_validates_fields_with_a_valid_code(self):
+        response = self.signup(password='123')
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(UserProfile.objects.filter(email='jerry@example.com').exists())
+
+    def test_signup_notifies_existing_members(self):
+        owner = make_user('owner@example.com', 'Olive')
+        family = Family.objects.create_family('Test HeartBox', '', creator=owner)
+        self.assertEqual(self.signup(family=family).status_code, 200, msg='signup failed')
+        self.assertTrue(Notification.objects.filter(recipient=owner, notification_type='GROUP_JOIN').exists())
 
     def test_weak_password_rejected(self):
         self.assertEqual(self.signup(password='123').status_code, 400)
@@ -102,6 +143,20 @@ class UserAuthenticationTests(ThrottleResetMixin, TestCase):
         response = self.client.post(reverse('user_login'), json.dumps({'email': 'x@example.com', 'password': 'x'}),
                                     content_type='application/json')
         self.assertEqual(response.status_code, 429)
+
+
+class SignupClosedTests(TestCase):
+    """Registration is invite-only, so allauth must not create accounts either."""
+
+    def test_allauth_account_signup_is_closed(self):
+        from allauth.account.adapter import get_adapter
+        request = RequestFactory().get('/accounts/signup/')
+        self.assertFalse(get_adapter().is_open_for_signup(request))
+
+    def test_allauth_social_signup_is_closed(self):
+        from allauth.socialaccount.adapter import get_adapter
+        request = RequestFactory().get('/accounts/signup/')
+        self.assertFalse(get_adapter().is_open_for_signup(request, None))
 
 
 class CsrfTests(ThrottleResetMixin, TestCase):

@@ -1,4 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+// e2e_server.py bootstraps this HeartBox and writes its invite code for signups.
+// Read lazily: the file only exists once the seed server has started.
+function inviteCode(): string {
+  const file = resolve(__dirname, "..", "..", ".e2e-invite.json");
+  return JSON.parse(readFileSync(file, "utf8")).inviteCode;
+}
 
 async function signup(page: Page, name: string) {
   await page.goto("/auth/sign-up");
@@ -6,10 +15,10 @@ async function signup(page: Page, name: string) {
   await page.getByLabel("Last name").fill("Reyes");
   await page.getByLabel("Email").fill(name + "@example.test");
   await page.getByLabel("Password", { exact: true }).fill("Toast-244!parrot");
+  await page.getByLabel("HeartBox invite code").fill(inviteCode());
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Start your first HeartBox" }),
-  ).toBeVisible();
+  // Invite-only signup puts the new member straight into the HeartBox they joined.
+  await expect(page.getByRole("heading", { name: "Beta Family" })).toBeVisible();
 }
 
 test("profile, preferences, search, connections and direct invitation", async ({
@@ -89,7 +98,7 @@ test("family photo, invitation, gallery, interaction and revocation", async ({
   });
   await signup(page, "Ana");
   const main = page.getByRole("main");
-  await main.getByRole("link", { name: "Create a HeartBox" }).click();
+  await page.goto("/families/add-family");
   await page.getByLabel("HeartBox name").fill("Family album");
   await page.getByRole("button", { name: "Create HeartBox" }).click();
   await expect(
@@ -191,4 +200,25 @@ test("family photo, invitation, gallery, interaction and revocation", async ({
     .click();
   await expect(page.getByText("Share the first memory")).toBeVisible();
   expect((await page.request.get(media!)).status()).toBe(404);
+});
+
+test("invite-only signup refuses an invalid code", async ({ page }) => {
+  await page.goto("/auth/sign-up");
+  await page.getByLabel("First name").fill("Nope");
+  await page.getByLabel("Last name").fill("Reyes");
+  await page.getByLabel("Email").fill("nope@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("Toast-244!parrot");
+  await page.getByLabel("HeartBox invite code").fill("ZZZZZZZZ");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Invalid invite code" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/auth\/sign-up/);
+});
+
+test("a valid invite code joins the new account to that HeartBox", async ({
+  page,
+}) => {
+  await signup(page, "Ines");
+  await expect(page.getByRole("heading", { name: "Family wall" })).toBeVisible();
 });

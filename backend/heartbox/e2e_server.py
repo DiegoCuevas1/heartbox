@@ -1,4 +1,5 @@
 """Local browser-test API. Always uses a disposable database, media and mail."""
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,4 +24,15 @@ if __name__ == "__main__":
 
         settings.MEDIA_ROOT = Path(directory) / "media"
         execute_from_command_line(["manage.py", "migrate", "--noinput", "--verbosity=0"])
+        # Signup is invite-only, so seed a HeartBox the browser tests can join and
+        # share its code with the specs through a repo-root file.
+        execute_from_command_line([
+            "manage.py", "bootstrap_heartbox",
+            "--email", "beta@example.test", "--password", "beta-owner-password-123",
+            "--first-name", "Beta", "--last-name", "Owner", "--box-name", "Beta Family",
+        ])
+        from api.models import Family
+
+        code_file = Path(__file__).resolve().parents[2] / ".e2e-invite.json"
+        code_file.write_text(json.dumps({"inviteCode": Family.objects.get(family_name="Beta Family").invite_code}))
         execute_from_command_line(["manage.py", "runserver", "127.0.0.1:8100", "--noreload"])
