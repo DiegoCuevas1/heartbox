@@ -94,6 +94,8 @@ The [CI workflow](.github/workflows/ci.yml) also includes a recovery drill on a 
 
 ## Deployment
 
+For a single Ubuntu VPS, follow the [HTTPS staging runbook](docs/staging.md). It covers separate credentials, SMTP, test accounts, a private restore drill and rollback.
+
 The [Compose stack](docker-compose.yml) runs PostgreSQL 16, Django, Next.js and Caddy. Back up your database and uploads before upgrading. For older databases without Django migration history, reconcile the existing schema with the migrations on a copy first.
 
 1. Point a domain at the server. Copy the root [.env.example](.env.example) to `.env`. Set the domain, a unique Django secret, a strong URL-safe PostgreSQL password and working SMTP settings. Keep credentials outside version control.

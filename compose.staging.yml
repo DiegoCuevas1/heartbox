@@ -1,0 +1,43 @@
+# Merge with docker-compose.yml, never with compose.check.yml. See docs/staging.md.
+# The base stack owns all public ports, private volumes and the single HTTPS origin.
+services:
+  caddy:
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?Set the certificate contact in .env}
+      HSTS_POLICY: "max-age=${SECURE_HSTS_SECONDS:-3600}"
+
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: ""
+
+  backend:
+    # Only pass the selected staging values. Never inherit provider credentials
+    # or development switches from the production service's blanket env_file.
+    env_file: !override []
+    environment:
+      DJANGO_ENV: staging
+      SECRET_KEY: ${SECRET_KEY:?Set a unique staging SECRET_KEY}
+      ALLOWED_HOSTS: ${DOMAIN},localhost
+      NUM_PROXIES: "1"
+      SECURE_HSTS_SECONDS: ${SECURE_HSTS_SECONDS:-3600}
+      PASSWORD_RESET_TIMEOUT: ${PASSWORD_RESET_TIMEOUT:-3600}
+      EMAIL_HOST: ${EMAIL_HOST:?Set the staging SMTP host}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:?Set the staging SMTP username}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:?Set the staging SMTP password}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-true}
+      EMAIL_USE_SSL: ${EMAIL_USE_SSL:-false}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:?Set a verified staging sender}
+      # URLs and referers can contain tokens. Log method, status and elapsed microseconds.
+      GUNICORN_CMD_ARGS: "--access-logformat '%(m)s %(s)s %(D)s'"
+    healthcheck:
+      # Match the HTTPS proxy header on the internal HTTP probe to avoid a redirect.
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          from urllib.request import Request, urlopen;
+          urlopen(Request('http://localhost:8000/api/health',
+          headers={'X-Forwarded-Proto': 'https'}), timeout=3)
