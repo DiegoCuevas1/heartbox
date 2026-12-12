@@ -1,7 +1,11 @@
+{
+	email "{$ACME_EMAIL}"
+}
+
 {$DOMAIN} {
 	encode zstd gzip
 
-	@django path /api/* /accounts/* /admin/* /static/*
+	@django path /api /api/* /accounts /accounts/* /admin /admin/* /static /static/*
 	handle @django {
 		reverse_proxy backend:8000
 	}
@@ -11,9 +15,9 @@
 	}
 
 	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options nosniff
-		Referrer-Policy same-origin
+		>Strict-Transport-Security "{$HSTS_POLICY:max-age=31536000; includeSubDomains}"
+		>X-Content-Type-Options nosniff
+		>Referrer-Policy strict-origin
 		-Server
 	}
 }

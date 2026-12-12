@@ -3,13 +3,15 @@ Django settings for the HeartBox API.
 
 Every deploy-specific value comes from the environment (see .env.example).
 Local development works with no .env at all: DEBUG defaults to on only when
-DJANGO_ENV is "development" (the default), and production refuses to start
+DJANGO_ENV is "development" (the default), and deployed environments refuse to start
 without a real SECRET_KEY.
 """
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import dj_database_url
+from django.conf import global_settings
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
@@ -27,14 +29,15 @@ def env_bool(name, default=False):
 
 
 DJANGO_ENV = os.getenv("DJANGO_ENV", "development")
-IS_PRODUCTION = DJANGO_ENV == "production"
+IS_STAGING = DJANGO_ENV == "staging"
+IS_DEPLOYED = DJANGO_ENV in ("staging", "production")
 
-DEBUG = env_bool("DEBUG", default=not IS_PRODUCTION)
+DEBUG = False if IS_STAGING else env_bool("DEBUG", default=not IS_DEPLOYED)
 
 SECRET_KEY = os.getenv("SECRET_KEY")
 if not SECRET_KEY:
-    if IS_PRODUCTION:
-        raise ImproperlyConfigured("SECRET_KEY must be set in production.")
+    if IS_DEPLOYED:
+        raise ImproperlyConfigured(f"SECRET_KEY must be set in {DJANGO_ENV}.")
     SECRET_KEY = "dev-only-insecure-secret-key"
 
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,backend")
@@ -111,10 +114,18 @@ MIDDLEWARE = [
 # The frontend proxies /api and /accounts to Django, so browsers see a single
 # origin and CORS is normally not needed. Only list origins here if the
 # frontend calls the API directly from another domain.
-DEFAULT_ORIGINS = FRONTEND_URL if IS_PRODUCTION else f"{FRONTEND_URL},http://127.0.0.1:3000"
+DEFAULT_ORIGINS = FRONTEND_URL if IS_DEPLOYED else f"{FRONTEND_URL},http://127.0.0.1:3000"
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", DEFAULT_ORIGINS)
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", DEFAULT_ORIGINS)
+if IS_STAGING:
+    origin = urlsplit(FRONTEND_URL)
+    if (origin.scheme != "https" or not origin.hostname
+            or FRONTEND_URL != f"https://{origin.netloc}" or origin.username is not None
+            or origin.hostname not in ALLOWED_HOSTS or "*" in ALLOWED_HOSTS):
+        raise ImproperlyConfigured("Staging needs an HTTPS FRONTEND_URL and its host in ALLOWED_HOSTS.")
+    if CSRF_TRUSTED_ORIGINS != [FRONTEND_URL] or CORS_ALLOWED_ORIGINS != [FRONTEND_URL]:
+        raise ImproperlyConfigured("Only the staging FRONTEND_URL may be trusted for CSRF and CORS.")
 
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 30  # 30 days
@@ -127,13 +138,15 @@ CSRF_COOKIE_HTTPONLY = False
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = env_bool("USE_X_FORWARDED_HOST", default=True)
 
-if IS_PRODUCTION:
+if IS_DEPLOYED:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", default=False)
-    SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "0"))
+    SECURE_SSL_REDIRECT = IS_STAGING or env_bool("SECURE_SSL_REDIRECT")
+    SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "3600" if IS_STAGING else "0"))
+    if IS_STAGING and SECURE_HSTS_SECONDS < 1:
+        raise ImproperlyConfigured("Staging requires a positive SECURE_HSTS_SECONDS.")
     SECURE_CONTENT_TYPE_NOSNIFF = True
-    SECURE_REFERRER_POLICY = "same-origin"
+    SECURE_REFERRER_POLICY = "strict-origin" if IS_STAGING else "same-origin"
 
 ROOT_URLCONF = "website.urls"
 
@@ -156,8 +169,8 @@ TEMPLATES = [
 WSGI_APPLICATION = "website.wsgi.application"
 
 # Keep local data in this project regardless of the working directory.
-if IS_PRODUCTION and not os.getenv("DATABASE_URL"):
-    raise ImproperlyConfigured("DATABASE_URL must be set in production.")
+if IS_DEPLOYED and not os.getenv("DATABASE_URL"):
+    raise ImproperlyConfigured(f"DATABASE_URL must be set in {DJANGO_ENV}.")
 DATABASES = {
     "default": dj_database_url.config(
         default=f"sqlite:///{(BASE_DIR / 'db.sqlite3').as_posix()}",
@@ -225,11 +238,11 @@ if any(CLOUDINARY.values()) and not USE_CLOUDINARY:
 MAX_IMAGE_UPLOAD_BYTES = int(os.getenv("MAX_IMAGE_UPLOAD_BYTES", str(10 * 1024 * 1024)))
 MAX_VIDEO_UPLOAD_BYTES = int(os.getenv("MAX_VIDEO_UPLOAD_BYTES", str(50 * 1024 * 1024)))
 
-# Email (password resets). Console backend prints emails in development.
+# Email (password resets). Staging always uses authenticated, encrypted SMTP.
 EMAIL_BACKEND = os.getenv(
     "EMAIL_BACKEND",
     "django.core.mail.backends.smtp.EmailBackend"
-    if IS_PRODUCTION
+    if IS_DEPLOYED
     else "django.core.mail.backends.console.EmailBackend",
 )
 EMAIL_HOST = os.getenv("EMAIL_HOST", "")
@@ -237,7 +250,22 @@ EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", default=True)
+EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "HeartBox <no-reply@heartbox.app>")
+PASSWORD_RESET_TIMEOUT = int(os.getenv(
+    "PASSWORD_RESET_TIMEOUT", "3600" if IS_STAGING else global_settings.PASSWORD_RESET_TIMEOUT
+))
+if PASSWORD_RESET_TIMEOUT < 1:
+    raise ImproperlyConfigured("PASSWORD_RESET_TIMEOUT must be positive.")
+if IS_STAGING:
+    EMAIL_TIMEOUT = 10
+    if EMAIL_BACKEND != "django.core.mail.backends.smtp.EmailBackend":
+        raise ImproperlyConfigured("Staging requires SMTP.")
+    for key in ("EMAIL_HOST", "EMAIL_HOST_USER", "EMAIL_HOST_PASSWORD", "DEFAULT_FROM_EMAIL"):
+        if not os.getenv(key, "").strip():
+            raise ImproperlyConfigured(f"Set {key} for staging SMTP.")
+    if not 1 <= EMAIL_PORT <= 65535 or EMAIL_USE_TLS == EMAIL_USE_SSL:
+        raise ImproperlyConfigured("Use a valid SMTP port and exactly one of EMAIL_USE_TLS and EMAIL_USE_SSL.")
 
 # Social auth (django-allauth). Registration is invite-only, so allauth's own
 # signup page and social auto-signup are closed; only existing accounts may sign in.

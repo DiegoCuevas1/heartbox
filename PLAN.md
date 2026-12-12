@@ -23,6 +23,7 @@ Phase 1 passed on [main at e71ceaf](https://github.com/DiegoCuevas1/heartbox/act
 
 - [x] Require a valid HeartBox code at signup, join the account to that box and provide the first-owner bootstrap command.
 - [x] Limit each HeartBox to five successful beta invites across signup, code joins and direct invitations. Show the remaining count and [test simultaneous signups for the last invite](backend/heartbox/api/test_invite_quota.py).
+- [x] Prepare and validate the [staging Compose configuration](compose.staging.yml) and Caddy settings offline. See the [VPS runbook](docs/staging.md).
 - [ ] Set up an HTTPS staging site with separate credentials and test accounts. Confirm invites, password reset and restore procedures on the intended host.
 - [ ] Start with the private media volume unless hosting requires external storage. Inventory legacy public Cloudinary URLs before importing existing data. Migrate affected files and verify that old public links stop working.
 - [x] Test access with a manager, a member and an outsider. Check direct media links, search, notifications and galleries before joining and after removal. Confirm that replacing an invite code invalidates the old one. See the [regression tests](backend/heartbox/api/test_membership_privacy.py).
@@ -34,6 +35,7 @@ Phase 1 passed on [main at e71ceaf](https://github.com/DiegoCuevas1/heartbox/act
 
 ## 3. Test the experience on real phones
 
+- [x] Test staging SMTP configuration and verify password reset [expiration and single use](backend/heartbox/api/tests.py) with in-memory email.
 - [ ] Configure SMTP. Verify delivery, expiration and single use of password reset links from an actual inbox.
 - [ ] Test iPhone Safari and Android Chrome with camera photos, HEIC files and short videos. Check orientation, playback, slow connections and interrupted uploads. Preserve the draft when an upload fails.
 - [ ] Walk through signup, joining by code, accepting a direct invitation and sharing a first relic with large text, keyboard navigation and a screen reader.

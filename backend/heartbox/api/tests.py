@@ -1,8 +1,11 @@
 import io
 import json
 import re
+from datetime import datetime, timedelta
 from unittest import mock
 
+from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -174,27 +177,49 @@ class CsrfTests(ThrottleResetMixin, TestCase):
         self.assertEqual(response.status_code, 201, msg=response.content.decode())
 
 
+@override_settings(
+    FRONTEND_URL='https://staging.example.test',
+    DEFAULT_FROM_EMAIL='HeartBox <reset@example.test>',
+    PASSWORD_RESET_TIMEOUT=3600,
+)
 class PasswordResetTests(ThrottleResetMixin, TestCase):
-    def test_reset_flow(self):
+    def request_reset_link(self):
         make_user('reset@example.com', password='old-password-123')
         response = self.client.post(reverse('forgot_password'), json.dumps({'email': 'reset@example.com'}),
                                     content_type='application/json')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ['reset@example.com'])
+        self.assertEqual(message.from_email, settings.DEFAULT_FROM_EMAIL)
+        url = re.escape(f'{settings.FRONTEND_URL}/auth/reset-password')
+        match = re.search(url + r'\?uid=([^&\s]+)&token=([^\s]+)', message.body)
+        self.assertIsNotNone(match)
+        return {'uid': match.group(1), 'token': match.group(2)}
 
-        match = re.search(r'uid=([^&\s]+)&token=([^\s]+)', mail.outbox[0].body)
-        uid, token = match.group(1), match.group(2)
-        response = self.client.post(reverse('reset_password'), json.dumps({
-            'uid': uid, 'token': token, 'password': 'brand-new-password-456'
-        }), content_type='application/json')
+    def redeem(self, link, password):
+        return self.client.post(reverse('reset_password'), {**link, 'password': password},
+                                content_type='application/json')
+
+    @mock.patch.object(default_token_generator, '_now', return_value=datetime(2026, 1, 1))
+    def test_reset_link_works_once_before_timeout(self, now):
+        link = self.request_reset_link()
+        now.return_value += timedelta(seconds=settings.PASSWORD_RESET_TIMEOUT - 1)
+        response = self.redeem(link, 'brand-new-password-456')
         self.assertEqual(response.status_code, 200, msg=response.content.decode())
+
+        # Replay before login, since a changed last_login also invalidates tokens.
+        response = self.redeem(link, 'another-password-789')
+        self.assertEqual(response.status_code, 400)
         self.assertTrue(self.client.login(email='reset@example.com', password='brand-new-password-456'))
 
-        # Tokens are single use.
-        response = self.client.post(reverse('reset_password'), json.dumps({
-            'uid': uid, 'token': token, 'password': 'another-password-789'
-        }), content_type='application/json')
+    @mock.patch.object(default_token_generator, '_now', return_value=datetime(2026, 1, 1))
+    def test_unused_reset_link_expires_after_timeout(self, now):
+        link = self.request_reset_link()
+        now.return_value += timedelta(seconds=settings.PASSWORD_RESET_TIMEOUT + 1)
+        response = self.redeem(link, 'brand-new-password-456')
         self.assertEqual(response.status_code, 400)
+        self.assertTrue(self.client.login(email='reset@example.com', password='old-password-123'))
 
     def test_unknown_email_gives_same_response(self):
         response = self.client.post(reverse('forgot_password'), json.dumps({'email': 'nobody@example.com'}),
