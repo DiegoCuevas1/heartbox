@@ -1,74 +1,34 @@
 "use client";
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { User } from "@/app/types/user";
 
-import Link from "next/link";
-import Image from "next/image";
-async function getData(familyId: string) {
-  try {
-    const res = await fetch(
-      `http://localhost:8000/api/user/families/members?familyId=${familyId}`,
-      {
-        method: "GET",
-        credentials: "include",
-      }
-    );
+import { use } from "react";
+import { memberCount } from "../../card";
+import FamilyView, { BackLink, InviteCode } from "../FamilyView";
+import MemberList from "../MemberView";
 
-    if (!res.ok) {
-      // Handle error cases
-      throw Error("You are not a member of this family");
-    }
-
-    const data = await res.json();
-    // Process the data as needed
-    return data; // Add this line to return the data from the function
-  } catch (error: any) {
-    return error; // Rethrow the error to be caught by the calling code
-  }
-}
-export default function Members({ params }: { params: { id: string } }) {
-  const [data, setData] = useState<User[]>();
-  const router = useRouter();
-
-  useEffect(() => {
-    async function fetchData() {
-      try {
-        const fetchedData = await getData(params.id);
-        // Process data or set it to state as needed
-        setData(fetchedData);
-      } catch (error: any) {
-        console.error("Error in fetchData:", error.message);
-        router.push("/families");
-      }
-    }
-    fetchData();
-  }, [router, params.id]);
-
+export default function Members({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
   return (
-    <div className="flex">
-      {data && data.length > 0 ? (
-        data.map((user) => (
-          <div key={user.id} className="flex items-center space-x-4">
-            <Image
-              src={"/images/default_profpic.png"}
-              alt={`${user.first_name} ${user.last_name}'s Profile`}
-              className="w-12 h-12 rounded-full object-cover"
-              width={48}
-              height={48}
-            />
-            <div>
-              <Link href={`/profile/${user.id}`}>
-                <h2 className="font-bold">
-                  {user.first_name} {user.last_name}
-                </h2>
-              </Link>
-            </div>
+    <FamilyView id={id}>
+      {(family) => (
+        <div className="space-y-5">
+          <BackLink family={family} />
+          <h1 className="hb-title">{memberCount(family)}</h1>
+          <section className="hb-card p-5">
+            <InviteCode family={family} />
+            <p className="mt-2 text-sm text-muted">
+              Only share this code with people you want to see all the relics in
+              this HeartBox.
+            </p>
+          </section>
+          <div className="hb-card px-5 py-2">
+            <MemberList family={family} />
           </div>
-        ))
-      ) : (
-        <p>No members found.</p>
+        </div>
       )}
-    </div>
+    </FamilyView>
   );
 }

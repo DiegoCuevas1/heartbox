@@ -1,103 +1,108 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
-import { setSignIn, setSignOut } from "@/utils/NavAuthToggle";
-import toast from "react-hot-toast";
-import { User } from "@/app/types/user";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { apiFetch } from "@/utils/api";
+import type { User } from "@/app/types/user";
 
 interface AuthContextType {
   user: User | null;
-  setUser: React.Dispatch<React.SetStateAction<User | null>>;
   isAuthenticated: boolean;
   isLoading: boolean;
+  providers: string[];
+  unavailable: boolean;
+  refreshUser: () => Promise<void>;
 }
 
-const UserContext = createContext<AuthContextType | undefined>(undefined);
+const UserContext = createContext<AuthContextType | null>(null);
 
-export const useUserContext = () => {
+export function useUserContext() {
   const context = useContext(UserContext);
-  if (!context)
-    throw new Error("useUserContext must be used within a UserContextProvider");
+  if (!context) throw new Error("UserContextProvider is missing");
   return context;
-};
+}
 
-export const UserContextProvider = ({
+export function UserContextProvider({
   children,
 }: {
   children: React.ReactNode;
-}) => {
+}) {
   const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [providers, setProviders] = useState<string[]>([]);
+  const [isLoading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
+  const revision = useRef(0);
 
-  const loadUserFromStorage = () => {
+  const refreshUser = useCallback(async () => {
+    const id = ++revision.current;
     try {
-      const storedUser = localStorage.getItem("user");
-      if (storedUser) {
-        setUser(JSON.parse(storedUser));
-      }
-    } catch (error) {
-      console.error("Error loading user from storage:", error);
-    }
-  };
-
-  useEffect(() => {
-    const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-
-    const checkLogin = async () => {
-      try {
-        setIsLoading(true);
-        const res = await fetch(`${API_URL}/api/user/check-login`, {
-          credentials: "include",
-          next: { revalidate: 0 },
+      const response = await apiFetch("/api/user/check-login", {
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error();
+      const payload = await response.json();
+      if (id !== revision.current) return;
+      if (response.status === 202) {
+        const data = JSON.parse(payload.data);
+        setUser({
+          id: data.id,
+          first_name: data.f_name,
+          last_name: data.l_name,
+          profile_picture: data.profilePic,
+          families: [],
         });
-
-        const data = await res.json();
-
-        if (res.ok && res.status === 202) {
-          const userData = JSON.parse(data.data);
-          const user: User = {
-            id: userData.id,
-            first_name: userData.f_name, // Map from f_name to first_name
-            last_name: userData.l_name, // Map from l_name to last_name
-            profile_picture: userData.profilePic, // Map from profilePic to profile_picture
-            families: userData.families || [], // Initialize empty array if not provided
-          };
-
-          setUser(user);
-          localStorage.setItem("user", JSON.stringify(user));
-        } else {
-          setUser(null);
-          localStorage.removeItem("user");
-        }
-      } catch (error) {
-        console.error("Error checking login:", error);
-        toast.error("Failed to check login status");
-      } finally {
-        setIsLoading(false);
+      } else {
+        setUser(null);
+        setProviders(payload.providers ?? []);
       }
-    };
-
-    loadUserFromStorage(); // Load from localStorage first
-    checkLogin(); // Then verify with server
-
-    setSignIn(() => {
-      // This will be handled by checkLogin updating the user state
-    });
-
-    setSignOut(() => {
-      setUser(null);
-      localStorage.removeItem("user");
-    });
+      setUnavailable(false);
+    } catch {
+      if (id === revision.current) setUnavailable(true);
+    } finally {
+      if (id === revision.current) setLoading(false);
+    }
   }, []);
 
-  const providerVal: AuthContextType = {
-    user,
-    setUser,
-    isAuthenticated: !!user,
-    isLoading,
-  };
+  useEffect(() => {
+    // A cached display name isn't proof of a valid session on a shared device.
+    const checkSession = () => {
+      void refreshUser();
+    };
+    checkSession();
+    const checkVisible = () => {
+      if (!document.hidden) checkSession();
+    };
+    const checkRestored = (event: PageTransitionEvent) => {
+      if (event.persisted) checkSession();
+    };
+    document.addEventListener("visibilitychange", checkVisible);
+    window.addEventListener("pageshow", checkRestored);
+    window.addEventListener("heartbox:session", checkSession);
+    return () => {
+      document.removeEventListener("visibilitychange", checkVisible);
+      window.removeEventListener("pageshow", checkRestored);
+      window.removeEventListener("heartbox:session", checkSession);
+    };
+  }, [refreshUser]);
 
   return (
-    <UserContext.Provider value={providerVal}>{children}</UserContext.Provider>
+    <UserContext.Provider
+      value={{
+        user,
+        isAuthenticated: !!user,
+        isLoading,
+        unavailable,
+        providers,
+        refreshUser,
+      }}
+    >
+      {children}
+    </UserContext.Provider>
   );
-};
+}

@@ -2,7 +2,7 @@ import { User } from "./user";
 
 type Comment = {
   id: number;
-  user: number;
+  user: string;
   post: number;
   message: string;
   datePosted: string;

@@ -6,9 +6,12 @@ import { Comment } from "./comment";
 type Post = {
   id: number;
   title: string;
-  user: number;
+  user: string;
   message: string;
-  family_details: Family;
+  family_details: Pick<
+    Family,
+    "id" | "family_name" | "family_description" | "is_creator"
+  >;
   datePosted: string;
 
   user_details: User;
@@ -16,9 +19,9 @@ type Post = {
   media_url?: string | null;
   categories?: Category[];
   comments?: Comment[];
+  comments_count: number;
   likes_count: number;
   is_liked: boolean;
-  // Add other post details here if needed
 };
 
 export type { Post };

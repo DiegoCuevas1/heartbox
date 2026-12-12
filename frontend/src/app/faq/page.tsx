@@ -1,50 +1,70 @@
-"use client";
-import Image from "next/image";
-import { useState } from "react";
-import { IconContext } from "react-icons";
-import { FaArrowAltCircleRight, FaQuestionCircle } from "react-icons/fa";
-import { PiArrowElbowDownRightLight } from "react-icons/pi";
+import { FiChevronDown, FiHelpCircle } from "react-icons/fi";
+
+export const metadata = { title: "Frequently asked questions" };
+
+const answers = [
+  [
+    "What is a HeartBox?",
+    "A HeartBox is a private space for a family or group of friends. Open HeartBoxes and choose Create a HeartBox to start one. Give it a name, add an optional photo and share the invite code privately.",
+  ],
+  [
+    "How do I join?",
+    "Sign up or sign in, open HeartBoxes and choose Join with code. If someone invited you directly, open Notifications to accept or decline.",
+  ],
+  [
+    "What is a relic?",
+    "A relic is a memory you share in one HeartBox. Choose Add a relic to write a note, tell a story or attach a photo or video. Give it a title and optionally choose an occasion.",
+  ],
+  [
+    "Who can see my relics?",
+    "Every current member of that HeartBox can read them, including people who join later. A connection can’t see your relics unless they also belong to that HeartBox. Sharing a link won’t grant access.",
+  ],
+  [
+    "How can I find an old memory?",
+    "Search for words in the title or description, filter your timeline by occasion, or open My HeartBox. Sent shows your own relics. Received shows what others have shared with your HeartBoxes.",
+  ],
+  [
+    "How do I connect with someone?",
+    "Open their profile through a shared HeartBox or search, then choose Add connection. Once they accept, you can find them in your profile’s connections list. You can change who can find you in Settings.",
+  ],
+  [
+    "How do invitations work?",
+    "Any member can share the invite code. The manager can also invite connections directly. Replacing the code or removing a member cancels outstanding invitations and makes the old code unusable.",
+  ],
+  [
+    "Can I edit or delete a relic?",
+    "Open your relic and select Edit to change its title, description or occasion. Delete removes the relic and its comments. The manager can also delete a relic from the HeartBox.",
+  ],
+  [
+    "What can I upload?",
+    "Each relic can include one photo up to 10 MB or one video up to 50 MB. Photos are resized for sharing. Keep a separate copy of the original file.",
+  ],
+  [
+    "What happens when I leave?",
+    "Your contributions stay on the family wall. If you’re the manager, the longest-standing active member takes over. A HeartBox needs at least one active member.",
+  ],
+  [
+    "How do I reset my password?",
+    "Choose Forgot password? on the sign-in page to request an email link. If you know your current password, open Settings and select Change password.",
+  ],
+];
 
 export default function FAQ() {
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
-
-  const accordionData = [
-    {
-      title: "What is a ____?",
-      content: `A ____ is a digital storage for your safekeeping of videos, images, recipes, notes, and much more!`,
-    },
-    {
-      title: "What is required to use a heartbox?",
-      content: `Lorem ipsum, dolor sit amet consectetur adipisicing elit. Mollitia veniam
-                reprehenderit nam assumenda voluptatem ut. Ipsum eius dicta, officiis
-                quaerat iure quos dolorum accusantium ducimus in illum vero commodi
-                pariatur? Impedit autem esse nostrum quasi, fugiat a aut error cumque
-                quidem maiores doloremque est numquam praesentium eos voluptatem amet!
-                Repudiandae, mollitia id reprehenderit a ab odit!`,
-    },
-    {
-      title: "What is a Relic?",
-      content: `Sapiente expedita hic obcaecati, laboriosam similique omnis architecto ducimus magnam accusantium corrupti
-                quam sint dolore pariatur perspiciatis, necessitatibus rem vel dignissimos
-                dolor ut sequi minus iste? Quas?`,
-    },
-    {
-      title: "How do I join a family?",
-      content: `Sapiente expedita hic obcaecati, laboriosam similique omnis architecto ducimus magnam accusantium corrupti
-                quam sint dolore pariatur perspiciatis, necessitatibus rem vel dignissimos
-                dolor ut sequi minus iste? Quas?`,
-    },
-  ];
-
-  const toggleAccordion = (index: number) => {
-    setActiveIndex(activeIndex === index ? null : index);
-  };
-
   return (
-    <div className="flex-col flex">
-      <h2 className="text-2xl border-b-4 font-bold border-[#3f8fcb]">
-        Frequently Asked Questions
-      </h2>
+    <div className="mx-auto max-w-2xl px-4 py-8 lg:px-0">
+      <h1 className="hb-title mb-6">Frequently asked questions</h1>
+      <div className="hb-card divide-y divide-[var(--line)] px-5">
+        {answers.map(([question, answer]) => (
+          <details className="group" key={question}>
+            <summary className="flex cursor-pointer list-none items-center gap-3 py-5 font-bold hover:text-brand [&::-webkit-details-marker]:hidden">
+              <FiHelpCircle className="shrink-0 text-brand" size={20} />
+              {question}
+              <FiChevronDown className="ml-auto shrink-0 group-open:rotate-180" />
+            </summary>
+            <p className="pb-5 pl-8 leading-7 text-muted">{answer}</p>
+          </details>
+        ))}
+      </div>
     </div>
   );
 }

@@ -1,68 +1,45 @@
 "use client";
-import { useUserContext } from "@/context/AuthContext";
-import Image from "next/image";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { FiBox, FiGrid, FiHome, FiPlus, FiUser } from "react-icons/fi";
+import { useUserContext } from "@/context/AuthContext";
 
-const BottomNavBar = () => {
-  const { isAuthenticated, user } = useUserContext();
-  if (!isAuthenticated) {
-    return <></>;
-  }
-
+export default function BottomNav() {
+  const { user } = useUserContext();
+  const path = usePathname();
+  const links = [
+    { label: "Timeline", icon: FiHome, href: "/timeline" },
+    { label: "HeartBoxes", icon: FiBox, href: "/families" },
+    { label: "Add a relic", icon: FiPlus, href: "/create-post" },
+    { label: "My box", icon: FiGrid, href: "/collection" },
+    { label: "Profile", icon: FiUser, href: "/profile/" + user?.id },
+  ];
   return (
-    <div className="flex w-screen h-24 bg-[#b8d4ec] fixed bottom-0 z-[1] justify-around items-center lg:hidden">
-      <Link href={"/timeline"}>
-        <Image
-          src="/images/icon-blue.png"
-          width={50}
-          height={50}
-          alt="Heartbox Home Page Logo"
-          style={{ width: "auto", height: "auto" }}
-        />
-      </Link>
-      <Link href={"/families"}>
-        <Image
-          src="/images/families-nav.png"
-          width={55}
-          height={55}
-          alt="Heartbox Home Page Logo"
-          style={{ width: "auto", height: "auto" }}
-        />
-      </Link>
-      <Link href={"/create-post"}>
-        <Image
-          src="/images/add-relic.png"
-          width={50}
-          height={50}
-          alt="Heartbox Home Page Logo"
-          style={{ width: "auto", height: "auto" }}
-        />
-      </Link>
-      <Link href={"/notifications"}>
-        <Image
-          src="/images/notification.png"
-          width={50}
-          height={50}
-          alt="Heartbox Home Page Logo"
-          style={{ width: "auto", height: "auto" }}
-        />
-      </Link>
-      {isAuthenticated && (
-        <Link href={`/profile/${user?.id}`}>
-          {user?.profile_picture && (
-            <Image
-              src={`https://res.cloudinary.com/dcyk5quni/${user?.profile_picture}`}
-              width={50}
-              height={50}
-              alt="Heartbox Home Page Logo"
-              className="rounded-full w-[50px] h-[50px] object-cover"
-              style={{ width: "50px", height: "50px" }}
-            />
+    <nav
+      aria-label="Quick links"
+      className="fixed inset-x-0 bottom-0 z-20 flex border-t border-[var(--line)] bg-white pb-[env(safe-area-inset-bottom)] lg:hidden"
+    >
+      {links.map(({ label, icon: Icon, href }) => (
+        <Link
+          key={href}
+          href={href}
+          aria-current={href === path ? "page" : undefined}
+          className="flex h-[68px] flex-1 flex-col items-center justify-center gap-1 text-[10px] font-bold text-muted aria-[current=page]:text-brand"
+        >
+          {href === "/create-post" ? (
+            <span className="rounded-full bg-[var(--action)] p-3 text-white">
+              <Icon size={22} />
+              <span className="sr-only">{label}</span>
+            </span>
+          ) : (
+            <>
+              <Icon size={21} />
+              {label}
+            </>
           )}
         </Link>
-      )}
-    </div>
+      ))}
+    </nav>
   );
-};
-
-export default BottomNavBar;
+}

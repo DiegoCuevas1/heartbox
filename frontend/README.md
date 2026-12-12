@@ -1,36 +1,11 @@
-This is a [Next.js](https://nextjs.org/) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# HeartBox web app
 
-## Getting Started
+See the [root README](../README.md) for setup, architecture, browser tests and deployment.
 
-First, run the development server:
+## Design and photography
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+The interface builds on the [HeartBox web layouts in Figma](https://www.figma.com/design/v0mwWLXOBKZIh28DkzYciw/Heartbox?node-id=928-2). The original logo and [sunset photograph](public/images/home_family.jpg) are from the repository. The landing page uses Plus Jakarta Sans and Caveat through Fontsource.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The [beach photograph](public/images/beach.png) was generated with the built-in OpenAI image generation tool using the following prompt.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/basic-features/font-optimization) to automatically optimize and load Inter, a custom Google Font.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js/) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/deployment) for more details.
+> A candid vintage color photograph for a family album, square. Two little brothers with brown skin and windblown dark hair in bright old-fashioned red and ivory striped cotton t-shirts, one a little taller, laughing and running along the waterline on a breezy beach with rolling surf and pale blue sky behind. Mid-shot facing the camera, their heads close to each other and both faces near center. Bright slightly faded analog film, subtle motion, a sunlit summer vacation from the 1980s taken by a parent with a 35mm film camera, friendly and nostalgic, photo-realistic. One full bleed photo with no border, date or lettering.

@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  push:
+    branches: [main, codex/complete-heartbox]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/heartbox
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: heartbox
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/heartbox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/heartbox/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py check
+      - run: python manage.py test api
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+
+  playwright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/heartbox/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Prepare the isolated Django test server
+        working-directory: backend/heartbox
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # Playwright starts Next.js and e2e_server.py with temporary SQLite and media.
+      - run: npm run test:e2e -- --forbid-only
+      - name: Save browser failure screenshots and diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failures
+          path: |
+            frontend/test-results/**/test-failed-*.png
+            frontend/test-results/**/error-context.md
+          if-no-files-found: ignore
+          retention-days: 7
+
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      COMPOSE_FILE: docker-compose.yml:compose.check.yml
+      DOMAIN: localhost
+      DRILL_TAG: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Verify uploads, restart and restore into separate volumes
+        run: |
+          export COMPOSE_PROJECT_NAME=hb-source CHECK_PORT=8443
+          export HEARTBOX_CHECK_PASSWORD="$(openssl rand -hex 24)"
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export SECRET_KEY="$(openssl rand -hex 48)"
+          docker compose up -d --build --wait --wait-timeout 180
+          node frontend/scripts/check-persistence.mjs seed
+          docker compose restart
+          docker compose up -d --no-build --wait --wait-timeout 180
+          node frontend/scripts/check-persistence.mjs check
+          python scripts/backup.py backup "$RUNNER_TEMP/snapshot"
+          docker compose stop
+          export COMPOSE_PROJECT_NAME=hb-recovery CHECK_PORT=8444
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export SECRET_KEY="$(openssl rand -hex 48)"
+          python scripts/backup.py restore "$RUNNER_TEMP/snapshot" --project-name hb-recovery
+          docker compose up -d --no-build --wait --wait-timeout 180
+          node frontend/scripts/check-persistence.mjs check

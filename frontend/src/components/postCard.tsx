@@ -1,133 +1,273 @@
 "use client";
-import { Post } from "@/app/types/post";
+
 import Image from "next/image";
 import Link from "next/link";
-import { FaRegHeart, FaHeart, FaRegComment } from "react-icons/fa";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import toast from "react-hot-toast";
+import { FiHeart, FiLink, FiLock, FiMessageCircle, FiX } from "react-icons/fi";
+import type { Post } from "@/app/types/post";
+import { apiFetch } from "@/utils/api";
+import { categoryHref } from "@/utils/categories";
+import { cldImage, cldVideo } from "@/utils/media";
+import Dialog from "./modals/Dialog";
 
-export default function PostCard({ post }: { post: Post }) {
-  const postDate = new Date(post.datePosted);
-  const [isLiked, setIsLiked] = useState(post.is_liked);
-  const [likeCount, setLikeCount] = useState(post.likes_count);
+function Media({ post, detail }: { post: Post; detail: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [failed, setFailed] = useState(false);
+  if (!post.media_url) return null;
+  if (failed)
+    return (
+      <p className="rounded-xl bg-main p-4 text-center text-sm text-muted">
+        This attachment couldn’t be loaded.
+      </p>
+    );
 
-  const timePosted = postDate.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-  const formattedDate = `${
-    postDate.getMonth() + 1
-  }/${postDate.getDate()}/${postDate.getFullYear().toString().slice(-2)}`;
+  if (post.media_type === "VIDEO") {
+    return (
+      <video
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={post.title}
+        src={cldVideo(post.media_url)}
+        onError={() => setFailed(true)}
+        className="max-h-[65vh] w-full rounded-xl bg-black"
+      />
+    );
+  }
 
-  const handleLike = async (e: React.MouseEvent) => {
-    e.preventDefault(); // Prevent navigation when clicking the like button
+  const photo = (
+    <Image
+      alt={post.title}
+      src={cldImage(post.media_url, 1440)}
+      width={1200}
+      height={800}
+      unoptimized
+      onError={() => setFailed(true)}
+      className="max-h-[min(65vh,520px)] w-full rounded-xl bg-main object-contain"
+    />
+  );
+
+  if (!detail)
+    return (
+      <Link className="block" href={`/posts/${post.id}`}>
+        {photo}
+      </Link>
+    );
+  return (
+    <>
+      <button
+        className="block w-full cursor-zoom-in"
+        aria-label="View full photo"
+        onClick={() => dialog.current?.showModal()}
+      >
+        {photo}
+      </button>
+      <dialog
+        ref={dialog}
+        aria-label={post.title}
+        className="mx-auto max-w-[95vw] rounded-xl bg-transparent backdrop:bg-slate-950/85"
+      >
+        <button
+          aria-label="Close photo"
+          className="absolute right-3 top-3 rounded-full bg-slate-900/75 p-2.5 text-white"
+          onClick={() => dialog.current?.close()}
+        >
+          <FiX size={20} />
+        </button>
+        <Image
+          alt={post.title}
+          unoptimized
+          src={cldImage(post.media_url, 2048)}
+          width={2048}
+          height={2048}
+          className="max-h-[90dvh] w-auto object-contain"
+        />
+      </dialog>
+    </>
+  );
+}
+
+function CopyLink({ href }: { href: string }) {
+  const [manualLink, setManualLink] = useState("");
+  async function copy() {
+    const url = new URL(href, window.location.origin).href;
     try {
-      const response = await fetch(
-        `http://localhost:8000/api/user/posts/${post.id}/like`,
-        {
-          method: isLiked ? "DELETE" : "POST",
-          credentials: "include",
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error("Failed to update like status");
-      }
-
-      setIsLiked(!isLiked);
-      setLikeCount(isLiked ? likeCount - 1 : likeCount + 1);
-    } catch (error) {
-      console.error("Error updating like:", error);
-      // Revert the optimistic update if the request fails
-      setIsLiked(isLiked);
-      setLikeCount(likeCount);
+      await navigator.clipboard.writeText(url);
+      toast.success("Link copied. Only HeartBox members can open it.");
+    } catch {
+      setManualLink(url);
     }
-  };
+  }
+  return (
+    <>
+      <button
+        type="button"
+        onClick={copy}
+        className="ml-auto flex items-center gap-2 py-2 hover:text-brand"
+      >
+        <FiLink size={17} aria-hidden /> Copy link
+      </button>
+      {manualLink && (
+        <Dialog title="Copy link" onClose={() => setManualLink("")}>
+          <p className="mb-3">
+            Only members of this HeartBox can open the link.
+          </p>
+          <input
+            readOnly
+            aria-label="Relic link"
+            className="hb-input"
+            value={manualLink}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export default function PostCard({
+  post,
+  detail = false,
+}: {
+  post: Post;
+  detail?: boolean;
+}) {
+  const { user_details: author, family_details: family } = post;
+  const url = `/posts/${post.id}`;
+  const [liked, setLiked] = useState(post.is_liked);
+  const [likeCount, setLikeCount] = useState(post.likes_count);
+  const [saving, setSaving] = useState(false);
+  const date = new Date(post.datePosted);
+  const longMessage =
+    !detail &&
+    (post.message.length > 350 || post.message.split("\n", 6).length > 5);
+  const commentCount = post.comments_count;
+
+  async function toggleLike() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await apiFetch(`/api/user/posts/${post.id}/like`, {
+        method: liked ? "DELETE" : "POST",
+      });
+      if (!res.ok) throw new Error();
+      setLiked(!liked);
+      setLikeCount((count) => Math.max(0, count + (liked ? -1 : 1)));
+    } catch {
+      toast.error("Couldn’t update your like. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
-    <div className="flex-col flex mx-auto p-4 rounded-lg border-2 border-links">
-      <div className="flex items-center space-x-2">
-        <Link href={`/profile/${post.user}`}>
+    <article className="hb-card px-4 pt-4 text-ink [overflow-wrap:anywhere] sm:px-6 sm:pt-5">
+      <header className="mb-4 flex items-center gap-3">
+        <Link
+          href={`/profile/${author.id}`}
+          aria-label={`View ${author.first_name}’s profile`}
+          className="shrink-0"
+        >
           <Image
-            src={`https://res.cloudinary.com/dcyk5quni/${post.user_details.profile_picture}`}
-            width={50}
-            height={50}
-            alt={`${post.user_details.first_name} ${post.user_details.last_name}'s profile picture`}
-            className="h-12 rounded-full"
-            style={{ objectFit: "cover" }}
+            unoptimized
+            src={cldImage(author.profile_picture, 96)}
+            alt=""
+            width={44}
+            height={44}
+            className="h-11 w-11 rounded-full bg-main object-cover"
           />
         </Link>
-        <div className="flex-col">
-          <h2 className={`flex items-center`}>
-            <Link href={`/profile/${post.user}`}>
-              {post.user_details.first_name} {post.user_details.last_name}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <Link
+              href={`/profile/${author.id}`}
+              className="font-bold hover:text-brand"
+            >
+              {author.first_name} {author.last_name}
             </Link>
-            {post.categories && post.categories.length > 0 && (
-              <>
-                <span className="mx-2 text-links">•</span>
-                <Link
-                  href={`/categories/${post.categories[0].name.toLowerCase()}-relics`}
-                  className="text-links"
-                >
-                  <p className="hover:underline">
-                    {post.categories.map((category) => category.name) +
-                      " Relics"}
-                  </p>
-                </Link>
-              </>
-            )}
-          </h2>
-          <p className="font-bold text-links">
-            <Link href={`/families/${post.family_details.id}`}>
-              {post.family_details.family_name}
+            <Link href={url} className="text-xs text-muted hover:underline">
+              <time dateTime={post.datePosted} title={date.toLocaleString()}>
+                {date.toLocaleDateString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })}
+              </time>
             </Link>
-          </p>
-        </div>
-      </div>
-      <p className="mx-4 flex p-2">{post.message}</p>
-      {post.media_url && post.media_type && (
-        <div className="bg-white rounded-lg p-2 mx-auto">
-          {post.media_type === "IMAGE" ? (
-            <Image
-              src={`https://res.cloudinary.com/dcyk5quni/${post.media_url}`}
-              alt="Post image"
-              width={400}
-              height={400}
-              className="rounded-lg object-contain max-h-[400px] w-auto"
-            />
-          ) : (
-            post.media_type === "VIDEO" && (
-              <video
-                src={`https://res.cloudinary.com/dcyk5quni/video/upload/${post.media_url}`}
-                controls
-                className="rounded-lg max-h-[400px] w-auto"
-              />
-            )
-          )}
-        </div>
-      )}
-      <div className="flex justify-between items-center mt-4">
-        <div className="flex items-center space-x-4">
-          <button
-            onClick={handleLike}
-            className="flex items-center space-x-1 group"
-          >
-            {isLiked ? (
-              <FaHeart className="text-xl text-red-500 group-hover:scale-110 transition-transform" />
-            ) : (
-              <FaRegHeart className="text-xl group-hover:scale-110 transition-transform" />
-            )}
-            <span className="text-sm">{likeCount}</span>
-          </button>
-          <div className="flex items-center space-x-1">
-            <FaRegComment className="text-xl" />
-            <span className="text-sm">{post.comments?.length || 0}</span>
           </div>
+          <Link
+            href={`/families/${family.id}`}
+            className="mt-0.5 inline-flex max-w-full items-center gap-1 text-sm font-semibold text-brand hover:underline"
+          >
+            <FiLock aria-hidden size={13} className="shrink-0" />
+            {family.family_name}
+          </Link>
         </div>
-        <span className="text-gray-900">
-          {timePosted} {formattedDate}
-        </span>
+        {post.categories?.map(({ id, name }) => (
+          <Link
+            key={id}
+            className="shrink-0 rounded-full bg-[var(--sky)] px-2.5 py-1.5 text-xs font-bold text-brand hover:underline"
+            href={categoryHref(name)}
+          >
+            {name}
+          </Link>
+        ))}
+      </header>
+      <div className="space-y-3">
+        {detail ? (
+          <h1 className="text-2xl font-extrabold sm:text-3xl">{post.title}</h1>
+        ) : (
+          <h2 className="text-xl font-extrabold sm:text-2xl">
+            <Link href={url} className="hover:text-brand">
+              {post.title}
+            </Link>
+          </h2>
+        )}
+        {post.message && (
+          <div>
+            <p
+              className={`whitespace-pre-wrap leading-relaxed ${longMessage ? "line-clamp-5" : ""}`}
+            >
+              {post.message}
+            </p>
+            {longMessage && (
+              <Link
+                href={url}
+                className="text-sm font-bold text-brand hover:underline"
+              >
+                Read more
+              </Link>
+            )}
+          </div>
+        )}
+        <Media post={post} detail={detail} />
       </div>
-    </div>
+      <footer className="mt-4 flex items-center gap-5 border-t border-[var(--line)] py-2 text-sm font-semibold text-muted">
+        <button
+          aria-pressed={liked}
+          aria-label={`${liked ? "Unlike" : "Like"} relic, ${likeCount} likes`}
+          disabled={saving}
+          onClick={toggleLike}
+          className={`flex items-center gap-2 py-2.5 hover:text-berry ${liked ? "text-berry" : ""}`}
+        >
+          <FiHeart
+            size={20}
+            fill={liked ? "currentColor" : "none"}
+            aria-hidden
+          />
+          {likeCount}
+        </button>
+        <Link
+          href={detail ? "#comments" : `${url}#comments`}
+          aria-label={`${commentCount} comments`}
+          className="flex items-center gap-2 py-2.5 hover:text-brand"
+        >
+          <FiMessageCircle size={20} aria-hidden />
+          {commentCount}
+        </Link>
+        <CopyLink href={url} />
+      </footer>
+    </article>
   );
 }

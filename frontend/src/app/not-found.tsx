@@ -2,19 +2,13 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <div className="flex-col flex mt-60">
-      <h2 className="text-6xl font-loves font-bold text-center">404</h2>
-      <p className="text-4xl font-loves font-bold text-center">
-        Page Not Found
+    <div className="mx-auto max-w-xl space-y-5 px-5 py-20 text-center">
+      <h1 className="text-3xl">Page not found</h1>
+      <p className="text-muted">
+        This link may have changed or the page may have been removed.
       </p>
-      <p className="text-2xl font-loves font-bold text-center">
-        So Sorry About That...
-      </p>
-      <Link
-        href="/timeline"
-        className="text-2xl text-links hover:underline text-center font-loves font-bold active:text-black"
-      >
-        Return to Timeline
+      <Link className="hb-button" href="/">
+        Return to HeartBox
       </Link>
     </div>
   );
