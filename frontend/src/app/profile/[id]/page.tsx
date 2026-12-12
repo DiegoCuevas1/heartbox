@@ -51,12 +51,6 @@ function Profile({ id }: { id: string }) {
         </div>
       </section>
     );
-  if (!person)
-    return (
-      <p role="status" className="text-muted">
-        Loading profile…
-      </p>
-    );
 
   const own = user?.id === person.id;
   const count = person.connection_count ?? 0;
@@ -102,13 +96,7 @@ function Profile({ id }: { id: string }) {
             Edit profile
           </button>
         ) : (
-          <ConnectionActions
-            person={person}
-            onChange={() => {
-              setData(null);
-              retry();
-            }}
-          />
+          <ConnectionActions person={person} onChange={retry} />
         )}
       </section>
       {own && dialog === "edit" && (

@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { Family } from "@/app/types";
 import { apiFetch } from "@/utils/api";
+import { ApiCacheContext, createApiCache } from "@/hooks/useApiData";
 
 const FamilyContext = createContext<{
   families: Family[];
@@ -26,6 +27,8 @@ export function useFamilies() {
 
 // Only mounted for the active signed-in account.
 export function FamilyProvider({ children }: { children: React.ReactNode }) {
+  const [apiCache] = useState(createApiCache);
+  const membership = useRef<string | undefined>(undefined);
   const [families, setFamilies] = useState<Family[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -37,8 +40,16 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
         cache: "no-store",
       });
       if (!response.ok) throw new Error();
-      const data = await response.json();
+      const data: Family[] = await response.json();
       if (id === revision.current) {
+        const ids = data
+          .map((family) => family.id)
+          .sort()
+          .join(",");
+        if (membership.current !== undefined && membership.current !== ids) {
+          apiCache.clear();
+        }
+        membership.current = ids;
         setFamilies(data);
         setError("");
       }
@@ -47,7 +58,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (id === revision.current) setLoading(false);
     }
-  }, []);
+  }, [apiCache]);
 
   useEffect(() => {
     const refresh = () => {
@@ -62,7 +73,9 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
     <FamilyContext.Provider
       value={{ families, loading, error, refreshFamilies }}
     >
-      {children}
+      <ApiCacheContext.Provider value={apiCache}>
+        {children}
+      </ApiCacheContext.Provider>
     </FamilyContext.Provider>
   );
 }

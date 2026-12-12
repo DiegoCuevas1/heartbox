@@ -164,7 +164,6 @@ export default function Settings() {
         </button>
       </div>
     );
-  if (!data) return <p role="status">Loading settings…</p>;
   return (
     <div className="space-y-5">
       <h1 className="hb-title">Settings</h1>

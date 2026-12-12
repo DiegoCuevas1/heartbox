@@ -26,6 +26,12 @@ python start.py
 
 Open [HeartBox](http://127.0.0.1:3000). The launcher applies pending migrations, starts Django on port 8000 and Next.js on port 3000. Press Ctrl+C to stop both. Restart after changing Python files. For a manual Django startup with hot reload, run `python manage.py runserver` from the activated backend environment and run `npm run dev` in `frontend` separately.
 
+Use `--prod` to preview navigation with a production frontend build. The launcher builds and runs the same Next.js standalone server used in Docker, including its public files and static assets. Django still runs as a local development server.
+
+```powershell
+python start.py --prod
+```
+
 Registration is invite-only, so the first account has to be created from the command line. Run this once (the launcher must have migrated the database), then share the invite code it prints last:
 
 ```powershell

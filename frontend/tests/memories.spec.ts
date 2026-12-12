@@ -18,8 +18,74 @@ async function signup(page: Page, name: string) {
   await page.getByLabel("HeartBox invite code").fill(inviteCode());
   await page.getByRole("button", { name: "Create account" }).click();
   // Invite-only signup puts the new member straight into the HeartBox they joined.
-  await expect(page.getByRole("heading", { name: "Beta Family" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Beta Family" }),
+  ).toBeVisible();
 }
+
+test("slow connections keep the profile visible and the dialog dismissible", async ({
+  page,
+}) => {
+  await signup(page, "Nora");
+  await page.getByRole("link", { name: "Profile", exact: true }).click();
+  const profile = page.getByRole("heading", {
+    name: "Nora Reyes",
+    includeHidden: true,
+  });
+  await expect(profile).toBeVisible();
+  let finish!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route(
+    "**/api/user/connections",
+    async (route) => {
+      await delayed;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.getByRole("button", { name: "0 connections" }).click();
+    const dialog = page.getByRole("dialog", { name: "My connections" });
+    await expect(dialog.getByRole("status")).toBeVisible();
+    await expect(profile).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+  } finally {
+    finish();
+  }
+  await page.getByRole("button", { name: "0 connections" }).click();
+  await expect(
+    page.getByText(/send your first connection request/),
+  ).toBeVisible();
+});
+
+test("failed background reads clear cached results and retry recovers", async ({
+  page,
+}) => {
+  await signup(page, "Kit");
+  const settings = page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Settings", exact: true });
+  await settings.click();
+  const likes = page.getByLabel("Hearts on your relics");
+  await likes.uncheck();
+  await expect(likes).toBeEnabled();
+  await page.getByRole("link", { name: "Timeline", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Timeline" })).toBeVisible();
+  await page.route(
+    "**/api/user/settings",
+    (route) => route.fulfill({ status: 403 }),
+    { times: 1 },
+  );
+  await settings.click();
+  await expect(page.getByText("Couldn’t load your settings.")).toBeVisible();
+  await expect(likes).toHaveCount(0);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(likes).toBeVisible();
+  await expect(likes).not.toBeChecked();
+});
 
 test("profile, preferences, search, connections and direct invitation", async ({
   page,
@@ -167,6 +233,9 @@ test("family photo, invitation, gallery, interaction and revocation", async ({
     path: info.outputPath("guest.png"),
     fullPage: true,
   });
+  // Keep this document alive so a reload cannot conceal a stale cache entry.
+  await guest.getByRole("link", { name: "My box" }).click();
+  await expect(guest).toHaveURL(/\/collection$/);
   await page.goto("/notifications");
   await expect(page.getByText(/left a comment/)).toBeVisible();
   await page.getByRole("button", { name: "Mark all as read" }).click();
@@ -189,6 +258,10 @@ test("family photo, invitation, gallery, interaction and revocation", async ({
     .click();
   await expect(main.getByText(code)).toBeHidden();
   expect((await guest.request.get(media!)).status()).toBe(404);
+  await guest.goBack();
+  await expect(guest).toHaveURL(detail);
+  await expect(guest.getByText("This relic is unavailable")).toBeVisible();
+  await expect(guest.getByText("Good memories!")).toHaveCount(0);
   await guest.reload();
   await expect(guest.getByText("This relic is unavailable")).toBeVisible();
   await guest.close();
@@ -220,5 +293,7 @@ test("a valid invite code joins the new account to that HeartBox", async ({
   page,
 }) => {
   await signup(page, "Ines");
-  await expect(page.getByRole("heading", { name: "Family wall" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Family wall" }),
+  ).toBeVisible();
 });

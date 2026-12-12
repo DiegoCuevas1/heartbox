@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FiPlus } from "react-icons/fi";
 import { FamilyPhoto } from "@/app/families/card";
+import { ListSkeleton } from "@/components/PageSkeleton";
 import { useFamilies } from "@/context/FamilyContext";
 
 export default function RightSidebar() {
@@ -26,7 +27,7 @@ export default function RightSidebar() {
           </Link>
         </div>
         {loading ? (
-          <p className="text-sm text-muted">Loading…</p>
+          <ListSkeleton />
         ) : error ? (
           <button className="text-sm text-brand" onClick={refreshFamilies}>
             Try again

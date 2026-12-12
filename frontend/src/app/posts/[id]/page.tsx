@@ -99,12 +99,6 @@ function Detail({ id }: { id: string }) {
       </div>
     );
   }
-  if (!post)
-    return (
-      <p role="status" className="text-muted">
-        Loading relic…
-      </p>
-    );
   const isAuthor = user?.id === post.user_details.id;
   return (
     <div className="space-y-4">

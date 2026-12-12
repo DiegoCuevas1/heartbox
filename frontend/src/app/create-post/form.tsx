@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import toast from "react-hot-toast";
 import { FiImage, FiLock, FiX } from "react-icons/fi";
+import PageSkeleton from "@/components/PageSkeleton";
 import { useFamilies } from "@/context/FamilyContext";
 import { apiError, apiFetch } from "@/utils/api";
 import { compressImage } from "@/utils/compressImage";
@@ -98,7 +99,7 @@ export default function CreateRelic() {
     setSaving(false);
   }
 
-  if (loading) return <p role="status">Loading HeartBoxes…</p>;
+  if (loading) return <PageSkeleton />;
   if (error && !families.length) {
     return (
       <div role="alert" className="hb-card space-y-4 p-6">
