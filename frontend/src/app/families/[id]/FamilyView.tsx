@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
-import { FiArrowLeft, FiCopy } from "react-icons/fi";
+import { FiArrowLeft, FiCopy, FiLock } from "react-icons/fi";
 import toast from "react-hot-toast";
 import PageSkeleton from "@/components/PageSkeleton";
 import { useFamilies } from "@/context/FamilyContext";
@@ -55,29 +55,60 @@ export function BackLink({ family }: { family?: Family }) {
 }
 
 export function InviteCode({ family }: { family: Family }) {
+  const {
+    invite_code: code,
+    invites_remaining: remaining,
+    invite_limit: limit,
+  } = family;
+  if (!remaining || !code) {
+    return (
+      <div
+        role="status"
+        className="flex w-full items-start gap-3 rounded-xl bg-[var(--sky)] p-3 text-sm"
+      >
+        <FiLock aria-hidden className="mt-0.5 shrink-0 text-brand" size={18} />
+        <div>
+          <p className="font-bold">No invites left</p>
+          <p className="mt-0.5 text-muted">
+            This HeartBox has used all {limit} beta invites.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   async function copy() {
+    if (!code) return;
     try {
-      await navigator.clipboard.writeText(family.invite_code);
+      await navigator.clipboard.writeText(code);
       toast.success("Invite code copied.");
     } catch {
       toast.error("Select the invite code to copy it manually.");
     }
   }
   return (
-    <div className="inline-flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-[var(--sky)] px-3 py-1.5">
-      <span className="text-sm font-semibold text-muted">Invite code</span>
-      <span className="select-all break-all font-mono font-bold tracking-widest">
-        {family.invite_code}
-      </span>
-      <button
-        type="button"
-        onClick={copy}
-        aria-label="Copy invite code"
-        className="flex items-center gap-1.5 py-1 text-sm font-bold text-brand hover:underline"
+    <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-[var(--sky)] px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-3">
+        <span className="text-sm font-semibold text-muted">Invite code</span>
+        <span className="select-all break-all font-mono font-bold tracking-widest">
+          {code}
+        </span>
+        <button
+          type="button"
+          onClick={copy}
+          aria-label="Copy invite code"
+          className="flex items-center gap-1.5 py-1 text-sm font-bold text-brand hover:underline"
+        >
+          <FiCopy aria-hidden />
+          Copy
+        </button>
+      </div>
+      <span
+        role="status"
+        className="rounded-full bg-[var(--tint)] px-2.5 py-1 text-xs font-bold text-brand"
       >
-        <FiCopy aria-hidden />
-        Copy
-      </button>
+        {remaining} of {limit} invites left
+      </span>
     </div>
   );
 }

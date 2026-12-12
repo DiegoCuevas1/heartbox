@@ -22,6 +22,7 @@ Phase 1 passed on [main at e71ceaf](https://github.com/DiegoCuevas1/heartbox/act
 ## 2. Protect memories before inviting families
 
 - [x] Require a valid HeartBox code at signup, join the account to that box and provide the first-owner bootstrap command.
+- [x] Limit each HeartBox to five successful beta invites across signup, code joins and direct invitations. Show the remaining count and [test simultaneous signups for the last invite](backend/heartbox/api/test_invite_quota.py).
 - [ ] Set up an HTTPS staging site with separate credentials and test accounts. Confirm invites, password reset and restore procedures on the intended host.
 - [ ] Start with the private media volume unless hosting requires external storage. Inventory legacy public Cloudinary URLs before importing existing data. Migrate affected files and verify that old public links stop working.
 - [x] Test access with a manager, a member and an outsider. Check direct media links, search, notifications and galleries before joining and after removal. Confirm that replacing an invite code invalidates the old one. See the [regression tests](backend/heartbox/api/test_membership_privacy.py).

@@ -42,6 +42,14 @@ Everyone else signs up at [sign-up](http://127.0.0.1:3000/auth/sign-up) with tha
 
 Local development uses SQLite at `backend/heartbox/db.sqlite3` and stores uploads in `backend/heartbox/media/`. No secrets or external services are required. Password reset emails appear in the Django console. See [backend settings](backend/heartbox/.env.example) and [frontend settings](frontend/.env.example) for optional overrides in `backend/heartbox/.env` and `frontend/.env.local`.
 
+### Beta invites
+
+Each HeartBox starts with **five invites** in addition to its creator. The wall and settings show how many remain. Signing up with the code, joining with an existing account or accepting a direct invitation uses one invite. Sending or declining an invitation uses none. Pending invitations expire when the fifth person joins.
+
+Leaving, removing someone, changing managers or replacing the code won’t restore invites. Rejoining uses another invite. Each new HeartBox gets its own five, so the total number of beta accounts can still grow.
+
+When upgrading, existing members keep access. The migration counts current members other than the manager toward the five. Older versions didn’t track members who had already left.
+
 ## Try sharing a memory
 
 1. Run `bootstrap_heartbox` (above) to create the first owner and HeartBox, then copy the invite code it prints.
@@ -51,7 +59,7 @@ Local development uses SQLite at `backend/heartbox/db.sqlite3` and stores upload
 
 Only members can browse a HeartBox. A connection alone grants no access to relics. Each person chooses their own private relationship labels. Profile visibility controls discovery and profile access. A member’s name still appears alongside their contributions.
 
-The manager can replace a code or remove members. When a manager leaves, the longest-standing remaining active member takes over. The last active member must invite someone before leaving. Managers must leave their HeartBoxes before deactivating their account. Deactivation retains existing contributions and requires an administrator to reactivate the account.
+The manager can replace a code or remove members. When a manager leaves, the longest-standing remaining active member takes over. At least one active member must stay in each HeartBox. Managers must leave their HeartBoxes before deactivating their account. Deactivation retains existing contributions and requires an administrator to reactivate the account.
 
 ## Checks
 

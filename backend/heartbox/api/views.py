@@ -11,7 +11,7 @@ from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, F, OuterRef, Q
 from django.http.response import JsonResponse
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
@@ -19,6 +19,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
+from rest_framework.exceptions import APIException
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
@@ -43,6 +44,12 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 50
+
+
+class InviteLimitReached(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "This HeartBox has used all its beta invites."
+    default_code = "invites_exhausted"
 
 
 class AuthSessionAuthentication(SessionAuthentication):
@@ -214,6 +221,8 @@ def user_signup(request):
     family = Family.objects.filter(invite_code__iexact=invite_code).first()
     if not family:
         return Response("Invalid invite code.", status=status.HTTP_400_BAD_REQUEST)
+    if not family.invites_remaining:
+        raise InviteLimitReached()
 
     if not is_name_valid(first_name):
         return Response("First name was invalid", status=status.HTTP_400_BAD_REQUEST)
@@ -253,6 +262,8 @@ def user_signup(request):
             if locked is None or locked.invite_code.upper() != invite_code:
                 discard_media(profile_picture)
                 return Response("Invalid invite code.", status=status.HTTP_400_BAD_REQUEST)
+            if not locked.invites_remaining:
+                raise InviteLimitReached()
             user = User.objects.create_user(
                 email=email,
                 first_name=first_name,
@@ -263,6 +274,10 @@ def user_signup(request):
                 profile_picture=profile_picture,
             )
             _join(locked, user)
+    except InviteLimitReached:
+        # The transaction rolled back any new account. Files live outside it.
+        discard_media(profile_picture)
+        raise
     except (ValidationError, IntegrityError):
         discard_media(profile_picture)
         return Response("Could not create that account. Check your details and try again.",
@@ -426,7 +441,8 @@ def update_family(request, family_id):
             return Response(str(e), status=400)
     elif str(data.get('remove_picture', '')).lower() in ('1', 'true'):
         found.family_picture = DEFAULT_FAMILY_PICTURE
-    found.save()
+    # Settings edits must never restore a stale quota or an older invite code.
+    found.save(update_fields=['family_name', 'family_description', 'family_picture'])
     if previous_picture != found.family_picture:
         discard_media(previous_picture)
 
@@ -487,10 +503,22 @@ def join_family(request):
 
 
 def _join(found, user):
+    """All three entry points hold the family lock in an atomic transaction."""
     if found.is_member(user):
         return Response('Already in that Family', status=400)
+    claimed = Family.objects.filter(pk=found.pk, invites_used__lt=found.invite_limit).update(
+        invites_used=F('invites_used') + 1
+    )
+    if not claimed:
+        raise InviteLimitReached()
+    found.invites_used += 1
     found.members.add(user)
-    found.family_notifications.filter(recipient=user, notification_type='GROUP_INVITATION').delete()
+    pending = found.family_notifications.filter(notification_type='GROUP_INVITATION')
+    # Direct invitations do not reserve capacity. Expire all outstanding offers
+    # once the final place goes to a new member, even through a shared code.
+    if found.invites_remaining:
+        pending = pending.filter(recipient=user)
+    pending.delete()
 
     Notification.objects.bulk_create([
         Notification(notification_type='GROUP_JOIN', sender=user, recipient=member, family_joined=found)
@@ -507,6 +535,8 @@ def invite_connections(request, family_id):
     family = Family.objects.select_for_update().filter(pk=family_id, creator=request.user).first()
     if not family or not family.is_member(request.user):
         return Response("Only the HeartBox manager can invite connections.", status=403)
+    if not family.invites_remaining:
+        raise InviteLimitReached()
     ids = request.data.get('userIds') if isinstance(request.data, dict) else None
     if not isinstance(ids, list) or not 1 <= len(ids) <= 50:
         return Response("Choose between 1 and 50 connections.", status=400)
@@ -514,6 +544,10 @@ def invite_connections(request, family_id):
         selected = {UUID(str(pk)) for pk in ids}
     except ValueError:
         return Response("Invalid connection.", status=400)
+    if len(selected) > family.invites_remaining:
+        remaining = family.invites_remaining
+        noun = 'connection' if remaining == 1 else 'connections'
+        return Response(f"Choose up to {remaining} {noun} for this HeartBox.", status=409)
     accepted = Connection.objects.filter(
         Q(from_user=request.user, to_user_id__in=selected) |
         Q(to_user=request.user, from_user_id__in=selected),

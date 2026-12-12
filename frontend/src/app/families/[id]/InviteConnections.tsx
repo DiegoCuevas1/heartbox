@@ -7,6 +7,7 @@ import { FiUserPlus } from "react-icons/fi";
 import type { Family, User } from "@/app/types";
 import Dialog from "@/components/modals/Dialog";
 import { ListSkeleton } from "@/components/PageSkeleton";
+import { useFamilies } from "@/context/FamilyContext";
 import { useApiData } from "@/hooks/useApiData";
 import { apiError, apiFetch } from "@/utils/api";
 import { cldImage } from "@/utils/media";
@@ -29,6 +30,7 @@ export default function InviteConnections({ family }: { family: Family }) {
         <Dialog title="Invite connections" busy={busy} onClose={close}>
           <Suspense fallback={<ListSkeleton />}>
             <Picker
+              key={family.invites_remaining}
               family={family}
               close={close}
               busy={busy}
@@ -53,6 +55,7 @@ function Picker({
   setBusy: (busy: boolean) => void;
 }) {
   const { data, error, retry } = useApiData<User[]>("/api/user/connections");
+  const { refreshFamilies } = useFamilies();
   const [selected, setSelected] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   if (error) {
@@ -85,6 +88,12 @@ function Picker({
           body: JSON.stringify({ userIds: selected }),
         },
       );
+      if (result.status === 409) {
+        toast.error(await apiError(result, "The invite count changed."));
+        close();
+        await refreshFamilies();
+        return;
+      }
       if (!result.ok) return setMessage(await apiError(result));
       toast.success(
         selected.length === 1 ? "Invitation sent" : "Invitations sent",
@@ -98,15 +107,18 @@ function Picker({
   }
   return (
     <>
-      <p className="mb-4 break-words text-sm text-muted">
-        Invite people to {family.family_name}. Once they accept, they can see
-        every relic in this HeartBox.
+      <p className="break-words text-sm text-muted">
+        Anyone who joins {family.family_name} can see every relic. Pending
+        invitations don’t reserve a spot.
+      </p>
+      <p role="status" className="my-3 text-sm font-bold text-brand">
+        {selected.length} of {family.invites_remaining} selected
       </p>
       <div className="max-h-[42dvh] space-y-2 overflow-y-auto">
         {available.map((person) => (
           <label
             key={person.id}
-            className="flex cursor-pointer items-center gap-3 rounded-xl bg-main p-3"
+            className="flex cursor-pointer items-center gap-3 rounded-xl bg-main p-3 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
           >
             <Image
               src={cldImage(person.profile_picture, 96)}
@@ -129,7 +141,9 @@ function Picker({
               type="checkbox"
               checked={selected.includes(person.id)}
               disabled={
-                busy || (selected.length >= 50 && !selected.includes(person.id))
+                busy ||
+                (selected.length >= family.invites_remaining &&
+                  !selected.includes(person.id))
               }
               onChange={(e) =>
                 setSelected(
