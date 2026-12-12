@@ -41,10 +41,11 @@ class SharingTests(ThrottleResetMixin, TestCase):
         return Post.objects.get()
 
     def assert_photo_available(self, url):
-        # A HEAD request never consumes FileResponse's streaming iterator.
+        # Consume the empty iterator so Django's test client handles cleanup.
+        # Calling close() directly also closes the PostgreSQL test transaction.
         response = self.client.head(url)
-        self.addCleanup(response.close)
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(b''.join(response.streaming_content), b'')
 
     def test_photo_membership_revocation_and_deletion(self):
         post = self.upload(photo())
