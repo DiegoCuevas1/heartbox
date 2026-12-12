@@ -15,11 +15,12 @@ if __name__ == "__main__":
             EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
             CLOUDINARY_CLOUD_NAME="", CLOUDINARY_API_KEY="", CLOUDINARY_API_SECRET="",
             THROTTLE_AUTH="100/min",
-            CSRF_TRUSTED_ORIGINS="http://localhost:3000,http://127.0.0.1:3000",
+            FRONTEND_URL="http://127.0.0.1:3100",
+            CSRF_TRUSTED_ORIGINS="http://127.0.0.1:3100",
             ALLOWED_HOSTS="127.0.0.1,localhost",
         )
         from django.conf import settings
 
         settings.MEDIA_ROOT = Path(directory) / "media"
         execute_from_command_line(["manage.py", "migrate", "--noinput", "--verbosity=0"])
-        execute_from_command_line(["manage.py", "runserver", "127.0.0.1:8000", "--noreload"])
+        execute_from_command_line(["manage.py", "runserver", "127.0.0.1:8100", "--noreload"])

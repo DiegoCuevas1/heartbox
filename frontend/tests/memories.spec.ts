@@ -15,10 +15,11 @@ async function signup(page: Page, name: string) {
 test("profile, preferences, search, connections and direct invitation", async ({
   page,
   browser,
+  baseURL,
 }, info) => {
   const guest = await browser.newPage({
     viewport: { width: 390, height: 844 },
-    baseURL: "http://127.0.0.1:3000",
+    baseURL,
   });
   await signup(guest, "Dan");
   await guest.getByRole("link", { name: "Profile", exact: true }).click();
@@ -79,11 +80,12 @@ test("profile, preferences, search, connections and direct invitation", async ({
 test("family photo, invitation, gallery, interaction and revocation", async ({
   page,
   browser,
+  baseURL,
 }, info) => {
   test.setTimeout(160_000);
   const guest = await browser.newPage({
     viewport: { width: 390, height: 844 },
-    baseURL: "http://127.0.0.1:3000",
+    baseURL,
   });
   await signup(page, "Ana");
   const main = page.getByRole("main");

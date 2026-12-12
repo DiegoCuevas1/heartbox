@@ -52,7 +52,7 @@ npm.cmd run typecheck --prefix frontend
 npm.cmd run build --prefix frontend
 ```
 
-For browser tests, stop the local servers to free ports 3000 and 8000. Playwright starts both servers with a disposable database, isolated media and in-memory email.
+For browser tests, stop any Next.js development server in this checkout. Playwright starts separate servers on ports 3100 and 8100 with a disposable database, isolated media and in-memory email. The same suite runs with Chromium in GitHub Actions.
 
 ```powershell
 cd frontend
