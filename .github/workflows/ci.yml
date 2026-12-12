@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/complete-heartbox]
   pull_request:
 
 jobs:
@@ -96,3 +96,46 @@ jobs:
             frontend/test-results/**/error-context.md
           if-no-files-found: ignore
           retention-days: 7
+
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      COMPOSE_FILE: docker-compose.yml:compose.check.yml
+      DOMAIN: localhost
+      DRILL_TAG: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Verify uploads, restart and restore into separate volumes
+        run: |
+          export COMPOSE_PROJECT_NAME=hb-source CHECK_PORT=8443
+          export HEARTBOX_CHECK_PASSWORD="$(openssl rand -hex 24)"
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export SECRET_KEY="$(openssl rand -hex 48)"
+          docker compose up -d --build --wait --wait-timeout 180
+          node frontend/scripts/check-persistence.mjs seed
+          docker compose restart
+          docker compose up -d --no-build --wait --wait-timeout 180
+          node frontend/scripts/check-persistence.mjs check
+          python scripts/backup.py backup "$RUNNER_TEMP/snapshot"
+          docker compose stop
+          export COMPOSE_PROJECT_NAME=hb-recovery CHECK_PORT=8444
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export SECRET_KEY="$(openssl rand -hex 48)"
+          python scripts/backup.py restore "$RUNNER_TEMP/snapshot" --project-name hb-recovery
+          docker compose up -d --no-build --wait --wait-timeout 180
+          node frontend/scripts/check-persistence.mjs check

@@ -1,0 +1,19 @@
+# Layer over docker-compose.yml only for the disposable CI recovery drill.
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:${CHECK_PORT:?Set CHECK_PORT}:443"
+    environment:
+      DOMAIN: localhost
+  backend:
+    image: heartbox-drill-api:${DRILL_TAG:?Set DRILL_TAG}
+    env_file: !override []
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      FRONTEND_URL: https://localhost:${CHECK_PORT}
+      CSRF_TRUSTED_ORIGINS: https://localhost:${CHECK_PORT}
+      CORS_ALLOWED_ORIGINS: https://localhost:${CHECK_PORT}
+      ALLOWED_HOSTS: localhost,backend
+      NUM_PROXIES: "1"
+  frontend:
+    image: heartbox-drill-web:${DRILL_TAG:?Set DRILL_TAG}

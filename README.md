@@ -62,6 +62,8 @@ npm.cmd run test:e2e
 
 On Windows with Edge installed, you can skip the Chromium installation and set `$env:HEARTBOX_BROWSER = "msedge"` before running the tests.
 
+The [CI workflow](.github/workflows/ci.yml) also includes a recovery drill on a separate runner. It creates synthetic accounts, shares a photo and a generated video, checks access after a restart and repeats the checks against a restored copy. See the [backup and recovery guide](docs/recovery.md) for the procedure and its storage limits.
+
 ## Architecture and storage
 
 - The [Next.js app](frontend/src/app) uses React, TypeScript and Tailwind. The [Django REST API](backend/heartbox/api/urls.py) uses session authentication and CSRF protection. Next.js proxies `/api/`, `/accounts/`, `/admin/` and `/static/` locally. [Caddy](Caddyfile) routes these paths in production. Check [API health](http://127.0.0.1:3000/api/health) through the same origin as the app.
